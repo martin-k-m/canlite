@@ -8,7 +8,7 @@ The code was written with Claude Code (an AI assistant) under your direction. Sa
 
 Run these in order. Each one shows one idea.
 
-1. `make test` and look at the last line: `79 tests, 42277 checks, 0 failures`. The tests run with AddressSanitizer (finds memory bugs) and UBSan (finds undefined behaviour).
+1. `make test` and look at the last line: `79 tests, 42293 checks, 0 failures`. The tests run with AddressSanitizer (finds memory bugs) and UBSan (finds undefined behaviour).
 2. `make examples && build/waveforms can`. You see one CAN frame cut into fields, with the stuff bits in brackets. Open `src/can.c` and find `enc_bit`. That function is the stuffing rule: after five equal bits it adds the opposite bit.
 3. `build/can_bus_demo`. Read the log from the top. Find the first frame `1014...` (ISO-TP first frame), the flow control `3003..`, the error frames `20000088`, and the line "node 0 is now bus-off".
 4. `build/waveforms i2c` and `build/waveforms spi`. Look at the labels under the I2C picture. Look at how MOSI changes in mode 0 versus mode 1.
