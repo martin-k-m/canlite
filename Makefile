@@ -1,0 +1,114 @@
+# canlite: build, test and lint. Plain make, no generated files.
+#
+#   make test        build with ASan + UBSan and run every test
+#   make lint        cppcheck, clang-tidy, clang-format check
+#   make nomalloc    prove the library never links malloc, free or friends
+#   make fuzz-replay run the recorded fuzz corpus through the decoder
+#   make fuzz        libFuzzer (needs clang) for 60 seconds
+#   make examples    build the demo programs
+#   make all-checks  everything above except the long fuzz
+
+CC ?= gcc
+CLANG ?= clang
+BUILD := build
+
+WARN := -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion \
+        -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla \
+        -Wnull-dereference -Wdouble-promotion -Wswitch-enum
+INC := -Iinclude -Idrivers -Imodels
+SAN := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+
+LIB_SRC := $(sort $(wildcard src/*.c) $(wildcard drivers/*.c) $(wildcard models/*.c))
+TEST_SRC := $(sort $(wildcard tests/*.c))
+LIB_OBJ := $(patsubst %.c,$(BUILD)/lib/%.o,$(LIB_SRC))
+SAN_OBJ := $(patsubst %.c,$(BUILD)/san/%.o,$(LIB_SRC) $(TEST_SRC))
+ALL_C := $(LIB_SRC) $(TEST_SRC) $(wildcard examples/*.c) $(wildcard tools/*.c) $(wildcard fuzz/*.c)
+ALL_H := $(wildcard include/canlite/*.h) $(wildcard drivers/*.h) $(wildcard models/*.h) tests/minitest.h
+
+.PHONY: all test test-plain lint nomalloc fuzz fuzz-replay examples all-checks clean format
+
+all: $(BUILD)/libcanlite.a
+
+$(BUILD)/lib/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(WARN) $(INC) -O2 -g -c $< -o $@
+
+$(BUILD)/san/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(WARN) $(INC) -O1 -g $(SAN) -c $< -o $@
+
+$(BUILD)/libcanlite.a: $(LIB_OBJ)
+	ar rcs $@ $^
+
+$(BUILD)/san/run_tests: $(SAN_OBJ)
+	$(CC) $(SAN) $^ -o $@
+
+test: $(BUILD)/san/run_tests
+	$(BUILD)/san/run_tests
+
+test-plain: $(BUILD)/libcanlite.a $(patsubst %.c,$(BUILD)/lib/%.o,$(TEST_SRC))
+	$(CC) $(patsubst %.c,$(BUILD)/lib/%.o,$(TEST_SRC)) $(BUILD)/libcanlite.a -o $(BUILD)/run_tests_plain
+	$(BUILD)/run_tests_plain
+
+# --- static checks -------------------------------------------------------
+
+lint: lint-cppcheck lint-tidy lint-format
+
+lint-cppcheck:
+	cppcheck --error-exitcode=1 --enable=warning,style,performance,portability \
+	  --inline-suppr --std=c11 --suppress=missingIncludeSystem --suppress=unusedFunction \
+	  --quiet $(INC) $(ALL_C)
+
+lint-tidy:
+	clang-tidy --quiet $(ALL_C) -- $(WARN) $(INC) -D_POSIX_C_SOURCE=200809L
+
+lint-format:
+	clang-format --dry-run -Werror $(ALL_C) $(ALL_H)
+
+format:
+	clang-format -i $(ALL_C) $(ALL_H)
+
+# The library must not call the heap. Look at the undefined symbols of the
+# library objects (models and drivers included).
+nomalloc: $(BUILD)/libcanlite.a
+	@bad=$$(nm -u $(LIB_OBJ) | grep -E ' (malloc|calloc|realloc|free|aligned_alloc|posix_memalign|strdup)$$' || true); \
+	if [ -n "$$bad" ]; then echo "heap use found:"; echo "$$bad"; exit 1; fi; \
+	echo "nomalloc: ok ($(words $(LIB_OBJ)) objects, no heap symbols)"
+
+# --- fuzzing -------------------------------------------------------------
+
+FUZZ_SRC := fuzz/fuzz_decode.c src/can.c src/status.c
+
+# Replays every file in fuzz/corpus through the decoder, with sanitizers.
+$(BUILD)/fuzz_replay: fuzz/replay_main.c $(FUZZ_SRC)
+	@mkdir -p $(BUILD)
+	$(CC) $(WARN) $(INC) -O1 -g $(SAN) $^ -o $@
+
+fuzz-replay: $(BUILD)/fuzz_replay
+	$(BUILD)/fuzz_replay fuzz/corpus
+
+$(BUILD)/fuzz_libfuzzer: $(FUZZ_SRC)
+	@mkdir -p $(BUILD)
+	$(CLANG) -std=c11 $(INC) -O1 -g -fsanitize=fuzzer,address,undefined $^ -o $@
+
+fuzz: $(BUILD)/fuzz_libfuzzer
+	@mkdir -p $(BUILD)/fuzz_work
+	cp -n fuzz/corpus/* $(BUILD)/fuzz_work/ 2>/dev/null || true
+	$(BUILD)/fuzz_libfuzzer -max_total_time=60 -max_len=900 $(BUILD)/fuzz_work
+
+# --- examples and tools --------------------------------------------------
+
+EXAMPLES := $(patsubst examples/%.c,$(BUILD)/%,$(wildcard examples/*.c))
+
+$(BUILD)/%: examples/%.c $(BUILD)/libcanlite.a
+	$(CC) $(WARN) $(INC) -O2 -g $< $(BUILD)/libcanlite.a -o $@
+
+examples: $(EXAMPLES)
+
+$(BUILD)/vcan_demo: tools/vcan_demo.c $(BUILD)/libcanlite.a
+	$(CC) $(WARN) $(INC) -D_POSIX_C_SOURCE=200809L -O2 -g $< $(BUILD)/libcanlite.a -o $@
+
+all-checks: test nomalloc fuzz-replay lint
+
+clean:
+	rm -rf $(BUILD)
