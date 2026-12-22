@@ -48,7 +48,10 @@ class Qemu:
                 self.lock.notify_all()
 
     def expect(self, pattern, timeout=10.0):
-        """Wait for a regular expression in the output not yet consumed."""
+        """Wait for a regular expression in the output not yet consumed.
+
+        Output arrives in pieces, so a pattern that ends in a number or a word
+        must also match the end of the line (\\r), or it can see half of it."""
         end = time.monotonic() + timeout
         with self.lock:
             while True:
@@ -93,7 +96,7 @@ class Qemu:
 
 
 def can_counters(q):
-    m = q.command("can", r"can tx_ok=(\d+) tx_errors=(\d+) tec=(\d+) rx_ok=(\d+) state=([\w-]+)")
+    m = q.command("can", r"can tx_ok=(\d+) tx_errors=(\d+) tec=(\d+) rx_ok=(\d+) state=([\w-]+)\r")
     return int(m[1]), int(m[2]), int(m[3]), int(m[4]), m[5]
 
 
@@ -157,10 +160,10 @@ def test_damaged_frames_drive_node_to_bus_off_and_recover(q, args):
 def test_no_input_lost_and_stacks_have_room(q, args):
     for _ in range(20):
         q.command("selftest", r"selftest ok")
-    m = q.command("stats", r"uptime_ms=(\d+) rx_irq=(\d+) rx_dropped=(\d+) readings_dropped=(\d+)")
+    m = q.command("stats", r"uptime_ms=(\d+) rx_irq=(\d+) rx_dropped=(\d+) readings_dropped=(\d+)\r")
     assert int(m[1]) > 0 and int(m[2]) > 0, m[0]
     assert (m[3], m[4]) == ("0", "0"), m[0]
-    m = q.expect(r"stack_free_words sensor=(\d+) can=(\d+) console=(\d+)")
+    m = q.expect(r"stack_free_words sensor=(\d+) can=(\d+) console=(\d+)\r")
     assert min(int(m[1]), int(m[2]), int(m[3])) > 64, m[0]
 
 
