@@ -11,6 +11,7 @@ int main(void) {
     run_can_tests();
     run_can_bus_tests();
     run_isotp_tests();
+    run_i2c_tests();
     printf("\n%d tests, %d checks, %d failures\n", mt_tests_run, mt_checks, mt_failures);
     return (mt_failures == 0) ? 0 : 1;
 }
