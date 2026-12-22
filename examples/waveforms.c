@@ -214,7 +214,7 @@ static void can_picture(void) {
         }
         if (fields[i].stuffed && i + 1U < sizeof(fields) / sizeof(fields[0]) &&
             !fields[i + 1U].stuffed && run == 5U) { /* a stuff bit can follow the last CRC bit */
-            len += (size_t)snprintf(&bits[len], sizeof(bits) - len, "[%u]", (unsigned)w.bits[pos]);
+            (void)snprintf(&bits[len], sizeof(bits) - len, "[%u]", (unsigned)w.bits[pos]);
             pos++;
         }
         (void)printf("  %-11s %s\n", fields[i].name, bits);
