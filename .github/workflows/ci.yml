@@ -1,0 +1,33 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++-14, clang++-18]
+        mode: [sanitize, release]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: |
+          san=OFF
+          if [ "${{ matrix.mode }}" = sanitize ]; then san=ON; fi
+          cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} \
+            -DTRACELITE_SANITIZE=$san -DCMAKE_BUILD_TYPE=${{ matrix.mode == 'release' && 'Release' || 'Debug' }}
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Test
+        run: build/tracelite_tests
+      - name: Try the command line
+        run: |
+          build/tracelite check --period 0x100:10ms tests/data/canlite-bus-demo.log || test $? -eq 1
+          build/tracelite check tests/data/canlite-i2c-sensor.trace
