@@ -272,6 +272,59 @@ static void test_clock_stretching(void) {
     CHECK(!r.bus.sda);
 }
 
+static void test_bus_clear_frees_a_stuck_slave(void) {
+    static rig_t r;
+    rig_init(&r, 100000);
+    const uint8_t w[] = {0x00, 0x01};
+    i2c_txn_t t = txn(0x48, w, 2, NULL, 0);
+    r.s1.stretch_ticks = 300;
+    r.m1.timeout_ticks = 100;
+    REQUIRE(i2c_master_submit(&r.m1, &t) == CL_OK);
+    CHECK(!i2c_bus_run_until_idle(&r.bus, 5000)); /* the stuck bus of the test above */
+    CHECK(!r.bus.sda);
+    /* UM10204 3.1.16: clock until SDA is released, then STOP. Wait for the slave's stretch. */
+    r.m1.timeout_ticks = 2000;
+    REQUIRE(i2c_master_bus_clear(&r.m1) == CL_OK);
+    CHECK(i2c_master_bus_clear(&r.m1) == CL_ERR_BUSY); /* already running */
+    CHECK(i2c_bus_run_until_idle(&r.bus, 5000));
+    CHECK(i2c_master_result(&r.m1) == CL_OK);
+    CHECK(r.bus.sda && r.bus.scl);
+    CHECK(r.log.n > 0U && r.log.ev[r.log.n - 1U].kind == I2C_EV_STOP); /* it ends with a STOP */
+    /* and the bus works again */
+    r.s1.stretch_ticks = 0;
+    REQUIRE(i2c_master_submit(&r.m1, &t) == CL_OK);
+    CHECK(i2c_bus_run_until_idle(&r.bus, 5000));
+    CHECK(i2c_master_result(&r.m1) == CL_OK);
+    CHECK(r.d1.regs[0] == 0x01);
+}
+
+static void test_bus_clear_gives_up_after_nine_pulses(void) {
+    static rig_t r;
+    rig_init(&r, 100000);
+    r.m2.pull_sda = true; /* a dead device holds SDA low for good */
+    unsigned scl_falls = 0;
+    REQUIRE(i2c_master_bus_clear(&r.m1) == CL_OK);
+    bool prev = r.bus.scl;
+    for (int i = 0; i < 400 && i2c_master_busy(&r.m1); i++) {
+        i2c_bus_tick(&r.bus);
+        scl_falls += (prev && !r.bus.scl) ? 1U : 0U;
+        prev = r.bus.scl;
+    }
+    CHECK(!i2c_master_busy(&r.m1));
+    CHECK(i2c_master_result(&r.m1) == CL_ERR_BUSY);
+    CHECK(scl_falls == 9U);
+    CHECK(i2c_master_bus_clear(NULL) == CL_ERR_ARG);
+}
+
+static void test_bus_clear_on_a_free_bus_is_just_a_stop(void) {
+    static rig_t r;
+    rig_init(&r, 100000);
+    REQUIRE(i2c_master_bus_clear(&r.m1) == CL_OK);
+    CHECK(i2c_bus_run_until_idle(&r.bus, 500));
+    CHECK(i2c_master_result(&r.m1) == CL_OK);
+    CHECK(r.bus.sda && r.bus.scl);
+}
+
 static void test_two_masters_one_waits(void) {
     static rig_t r;
     rig_init(&r, 100000);
@@ -445,6 +498,9 @@ void run_i2c_tests(void) {
     RUN(test_nack_on_address);
     RUN(test_nack_on_data);
     RUN(test_clock_stretching);
+    RUN(test_bus_clear_frees_a_stuck_slave);
+    RUN(test_bus_clear_gives_up_after_nine_pulses);
+    RUN(test_bus_clear_on_a_free_bus_is_just_a_stop);
     RUN(test_two_masters_one_waits);
     RUN(test_arbitration_lowest_address_wins);
     RUN(test_arbitration_inside_data);

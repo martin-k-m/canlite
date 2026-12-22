@@ -15,8 +15,8 @@ Built with Claude Code (an AI coding assistant) under Martin Muskov's direction.
 | ISO-TP-lite | ISO 15765-2 style transport: single, first, consecutive and flow-control frames, block size, STmin, timeouts, classic 8-byte and FD frame sizes | `src/isotp.c` |
 | I2C bus model | Open-drain SDA and SCL with a clock, master and slave state machines, ACK/NACK, repeated START, clock stretching, two-master arbitration, a protocol monitor | `src/i2c.c` |
 | SPI bus model | All four modes, chip select per slave, full duplex, edge-accurate sampling | `src/spi.c` |
-| Temperature sensor | An I2C sensor model (LM75/TMP102 style registers) and a firmware-style driver | `models/temp_model.c`, `drivers/temp_sensor.c` |
-| SPI flash | A NOR flash model (25-series commands, program only clears bits, erase, busy bit) and a firmware-style driver | `models/flash_model.c`, `drivers/spi_flash.c` |
+| Temperature sensor | An I2C sensor model (TMP102 registers, checked against the TI datasheet) and a firmware-style driver | `models/temp_model.c`, `drivers/temp_sensor.c` |
+| SPI flash | A NOR flash model (Winbond W25Q JV family commands, checked against a datasheet; program only clears bits, erase, busy bit) and a firmware-style driver | `models/flash_model.c`, `drivers/spi_flash.c` |
 
 Firmware rules the code follows: no `malloc` anywhere in the library (checked by `make nomalloc`), fixed buffers owned by the caller, explicit state machines (one enum value per thing a machine can wait for), a status code from every function that can fail, bounded retries and waits, and a small HAL (`include/canlite/hal.h`) between the drivers and the bus.
 
@@ -137,13 +137,13 @@ All of this ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppch
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 79 tests, 42,293 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 93 tests, 42,556 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
-| Line coverage | `make coverage` | 94.7% of 1,992 library lines |
+| Line coverage | `make coverage` | 95.6% of 2,140 library lines |
 | Fuzzing the CAN decoder | `make fuzz-replay`, `make fuzz` | 122 recorded corpus files and 200,000 seeded inputs replayed; libFuzzer ran 1.6 million inputs in 46 seconds; no finding |
-| Mutation check | `make mutation` | 18 hand-made bugs, all caught by the unit tests |
+| Mutation check | `make mutation` | 28 hand-made bugs, all caught by the unit tests |
 | Real-kernel interop | `tools/vcan_demo.sh` | 22 ISO-TP runs against the Linux kernel's ISO-TP, both directions, classic and 64-byte frames: all pass |
 
 Two honest notes on those numbers. The mutation check uses bugs I chose, so it shows the tests notice these mistakes, nothing more. And one real bug was found along the way: AddressSanitizer caught a buffer overflow in the flash driver (a 260-byte page program was reading its answer into a 68-byte buffer) while the driver tests were being written. It is fixed, and the test stays.

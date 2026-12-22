@@ -43,6 +43,13 @@ static uint8_t on_select(void *ctx) {
 
 static uint8_t on_command(flash_model_t *f, uint8_t cmd) {
     f->cmd = cmd;
+    if (f->powered_down) {
+        if (cmd == FLASH_CMD_RPD) {
+            f->pending_commit = true; /* released when CS goes high */
+        }
+        f->state = FM_IGNORE;
+        return 0U;
+    }
     if (f->wip && cmd != FLASH_CMD_RDSR) {
         f->ignored_while_busy++;
         f->state = FM_IGNORE;
@@ -53,6 +60,16 @@ static uint8_t on_command(flash_model_t *f, uint8_t cmd) {
         tick_busy(f);
         f->state = FM_STATUS;
         return status(f);
+    case FLASH_CMD_RDSR2:
+        f->state = FM_STATUS2;
+        return 0U;
+    case FLASH_CMD_PD:
+        f->pending_commit = true; /* takes effect when CS goes high */
+        f->state = FM_IGNORE;
+        return 0U;
+    case FLASH_CMD_RPD:
+        f->state = FM_IGNORE;
+        return 0U;
     case FLASH_CMD_WREN:
         f->wel = !f->write_protect;
         f->state = FM_IGNORE;
@@ -66,13 +83,17 @@ static uint8_t on_command(flash_model_t *f, uint8_t cmd) {
         f->id_index = 0U;
         return 0xEFU;
     case FLASH_CMD_READ:
+    case FLASH_CMD_FAST:
     case FLASH_CMD_PP:
     case FLASH_CMD_SE:
+    case FLASH_CMD_BE32:
+    case FLASH_CMD_BE64:
         f->state = FM_ADDR;
         f->addr_bytes = 0U;
         f->addr = 0U;
         return 0U;
     case FLASH_CMD_CE:
+    case FLASH_CMD_CE2:
         if (!f->wel) {
             f->rejected_no_wel++;
             f->state = FM_IGNORE;
@@ -103,6 +124,10 @@ static uint8_t on_transfer(void *ctx, uint8_t byte) {
             f->state = FM_READ_DATA;
             return f->mem[f->addr];
         }
+        if (f->cmd == FLASH_CMD_FAST) {
+            f->state = FM_FAST_DUMMY; /* one dummy byte before the data */
+            return 0U;
+        }
         if (!f->wel) {
             f->rejected_no_wel++;
             f->state = FM_IGNORE;
@@ -110,6 +135,11 @@ static uint8_t on_transfer(void *ctx, uint8_t byte) {
         }
         f->state = (f->cmd == FLASH_CMD_PP) ? FM_PROGRAM_DATA : FM_IGNORE;
         f->pending_commit = true;
+        return 0U;
+    case FM_FAST_DUMMY:
+        f->state = FM_READ_DATA;
+        return f->mem[f->addr];
+    case FM_STATUS2:
         return 0U;
     case FM_READ_DATA:
         f->addr = (f->addr + 1U) % FLASH_SIZE;
@@ -140,6 +170,14 @@ static void on_deselect(void *ctx) {
         return;
     }
     f->pending_commit = false;
+    if (f->cmd == FLASH_CMD_PD) {
+        f->powered_down = true;
+        return;
+    }
+    if (f->cmd == FLASH_CMD_RPD) {
+        f->powered_down = false;
+        return;
+    }
     if (f->cmd == FLASH_CMD_PP) {
         if (f->page_len == 0U) {
             return;
@@ -157,10 +195,15 @@ static void on_deselect(void *ctx) {
         memset(&f->mem[start], 0xFF, FLASH_SECTOR);
         f->erases++;
         start_busy(f, f->erase_polls);
-    } else if (f->cmd == FLASH_CMD_CE) {
+    } else if (f->cmd == FLASH_CMD_BE32 || f->cmd == FLASH_CMD_BE64) {
+        const uint32_t size = (f->cmd == FLASH_CMD_BE32) ? FLASH_BLOCK32 : FLASH_BLOCK64;
+        memset(&f->mem[f->addr & ~(size - 1U)], 0xFF, size); /* low address bits are ignored */
+        f->erases++;
+        start_busy(f, (uint8_t)(f->erase_polls * ((size == FLASH_BLOCK32) ? 2U : 3U)));
+    } else if (f->cmd == FLASH_CMD_CE || f->cmd == FLASH_CMD_CE2) {
         memset(f->mem, 0xFF, sizeof(f->mem));
         f->erases++;
-        start_busy(f, (uint8_t)(f->erase_polls * 2U));
+        start_busy(f, (uint8_t)(f->erase_polls * 4U));
     }
 }
 

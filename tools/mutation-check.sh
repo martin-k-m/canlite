@@ -36,6 +36,16 @@ i2c-no-repeated-start-wait|src/i2c.c|if (sda \&\& scl \&\& !m->bus_busy) {|if (s
 spi-slave-edges-swapped|src/spi.c|const bool leading = (sck != cpol_of(s->mode));|const bool leading = (sck == cpol_of(s->mode));
 flash-driver-skips-wel-check|drivers/spi_flash.c|if ((f->rx[1] \& FLASH_SR_WEL) == 0U) {|if (0) {
 temp-sign-bug|drivers/temp_sensor.c|if (raw >= 2048) {|if (raw > 2048) {
+tmp-extended-shift-wrong|models/temp_model.c|<< 3U|<< 2U
+tmp-fault-queue-table-wrong|models/temp_model.c|{1U, 2U, 4U, 6U}|{1U, 2U, 3U, 6U}
+tmp-interrupt-not-cleared-by-read|models/temp_model.c|m->int_active = false; /* a read of any register clears the interrupt-mode alert */|(void)0;
+tmp-comparator-never-releases|models/temp_model.c|else if (m->comp_active|else if (0 \&\& m->comp_active
+tmp-read-only-bits-writable|models/temp_model.h|#define TEMP_CFG_WRITABLE 0x9FD0U|#define TEMP_CFG_WRITABLE 0xFFFFU
+flash-fast-read-without-dummy|models/flash_model.c|f->state = FM_FAST_DUMMY; /* one dummy byte before the data */|f->state = FM_READ_DATA;
+flash-power-down-ignored|models/flash_model.c|f->powered_down = true;|f->powered_down = false;
+flash-block32-erases-64k|models/flash_model.c|? FLASH_BLOCK32 : FLASH_BLOCK64;|? FLASH_BLOCK64 : FLASH_BLOCK64;
+i2c-bus-clear-ten-pulses|src/i2c.c|m->bit >= 9U|m->bit >= 10U
+i2c-bus-clear-no-stop|src/i2c.c|m->state = I2C_M_STOP_SDA; /* SDA is free: finish with a STOP */|master_finish(m, CL_OK);
 '
 
 caught=0

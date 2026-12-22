@@ -12,7 +12,7 @@
 - No bit rate switch in time: a frame is simulated at one bit rate. A frame with BRS set takes the same time as one without.
 - No bit timing, sample point, synchronisation, propagation delay or transceiver model.
 - Error frames are not put on the wire as bits. A damaged frame just costs roughly the time of the bits played plus a few bit times, and the error counters follow the usual rules (+8 / +1 / -1). The finer rules (for example the error-passive suspend time, or REC being set to 119 to 127 after a success above 127) are not modelled.
-- The decoder is strict: DLC 9 to 15 in a classic frame is refused here although real controllers accept it and treat it as 8.
+- The decoder is strict: DLC 9 to 15 in a classic frame is refused here although real controllers accept it and treat it as 8. This was looked at again on 22 Dec and kept on purpose: the fuzz test requires that every accepted bit string is the one canonical encoding of its frame, and accepting DLC 9 to 15 would break that property.
 - Remote frames exist for classic CAN only. There is no error-frame or overload-frame generator.
 - Up to 8 nodes, and every node accepts every frame (no acceptance filters). Filter on the id in your own code.
 
@@ -28,7 +28,7 @@
 
 - 7-bit addresses only. No 10-bit addressing, general call, SMBus, high-speed mode or ultra-fast mode.
 - The model has no rise times, pull-up resistors, spike filters or setup and hold times. Everything is on a tick grid, and devices see wire levels from the previous tick.
-- A master that gives up in the middle of a byte (clock stretched past its timeout) leaves the slave holding SDA low. The bus stays stuck. There is no bus-clear (nine clocks) recovery.
+- A master that gives up in the middle of a byte (clock stretched past its timeout) leaves the slave holding SDA low. The bus stays stuck until the application calls `i2c_master_bus_clear`, which sends up to nine clock pulses and a STOP, as the I2C-bus specification describes (UM10204, "bus clear"; the section number is from memory). It does not happen by itself, and a slave that holds SDA low after nine pulses is reported as `CL_ERR_BUSY`.
 - Arbitration is tested for two masters starting in the same tick. Arbitration during a repeated START is not modelled.
 
 ## SPI
@@ -39,9 +39,12 @@
 
 ## Sensor and flash models
 
-- They are written from memory of the register layout of the LM75/TMP102 family and the command set of 25-series NOR flash. They were not compared with a datasheet. The flash JEDEC id (`EF 40 15`) is the one used by a common W25Q16-class part so the driver looks like real firmware; the model is a simplification of that family, not that part.
-- Flash busy time is counted in status reads, not in microseconds. There is no write-protect pin, no block protect bits, no power-down, no fast read, no erase suspend.
-- The temperature model has one-shot and continuous modes but no alert pin, no comparator mode and no extended 13-bit mode.
+They were checked against public manufacturer datasheets on 22 Dec 2026. They are still models: nothing here ran against a real part.
+
+- **Temperature sensor** (`models/temp_model.c`): checked against the TI TMP102 datasheet, SBOS397I Rev. I (June 2024), sections 6.3.5, 6.4 and 6.5 and tables 6-4 to 6-16. Modelled from it: the pointer register and four registers, reset values (config 0x60A0, T_LOW 75 C, T_HIGH 80 C), the read-only bits (R1 R0 and AL), the 12-bit format and the extended 13-bit format (bit 0 of the low byte reads 1), one-shot, comparator mode and interrupt mode of the ALERT output with the fault queue (1, 2, 4 or 6 conversions), POL, byte-by-byte register updates. Not modelled: conversion time and the conversion-rate bits (a "conversion" is a call in the test), the SMBus alert response address, the general-call reset, the 30 ms bus timeout, the ALERT pin as a wire (there is a function that returns its level). Where the datasheet does not say (a write to the read-only temperature register, a read past two bytes, a pointer above 3) the model makes a choice, and the choice is in a comment and a test. Table 6-9 was read from a rendered page; if a real part differs in the last bit of the extended-mode low byte, that is a bug here.
+- **Flash** (`models/flash_model.c`): checked against the Winbond W25Q64JV-DTR datasheet, Rev. J (27 Mar 2018), the family sheet of the JV parts (sections 6.2 and 7.1, instruction set tables 1 and 2). That is not the W25Q16JV sheet itself; the instruction set is the same across the JV family, the size and timings are not. Checked: the opcodes, the status register bit layout (BUSY, WEL, protect bits), WEL clearing after program, erase and write disable, all instructions ignored except read status while BUSY, page-program wrap, power-down and release. The JEDEC id bytes (EF 40 15) were **not** re-read. The model is 128 KiB, the real part is 2 MiB.
+- **Flash, not modelled:** write status register and block protect (so no part of the array is ever protected, which a real part can be), individual block locks, security registers, erase suspend, the unique id, 0x90 and 0xAB id reads, dual and quad SPI, QPI, reset, power-up delay. Busy time is counted in status reads, not in microseconds; the real times are in the datasheet and were not used.
+- **Temperature, nothing about accuracy:** the real part has an error of a fraction of a degree to a degree. The model returns the temperature it is given, rounded to 0.0625 C.
 
 ## Firmware claims
 

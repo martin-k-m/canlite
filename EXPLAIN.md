@@ -8,7 +8,7 @@ The code was written with Claude Code (an AI assistant) under your direction. Sa
 
 Run these in order. Each one shows one idea.
 
-1. `make test` and look at the last line: `79 tests, 42293 checks, 0 failures`. The tests run with AddressSanitizer (finds memory bugs) and UBSan (finds undefined behaviour).
+1. `make test` and look at the last line: `93 tests, 42556 checks, 0 failures`. The tests run with AddressSanitizer (finds memory bugs) and UBSan (finds undefined behaviour).
 2. `make examples && build/waveforms can`. You see one CAN frame cut into fields, with the stuff bits in brackets. Open `src/can.c` and find `enc_bit`. That function is the stuffing rule: after five equal bits it adds the opposite bit.
 3. `build/can_bus_demo`. Read the log from the top. Find the first frame `1014...` (ISO-TP first frame), the flow control `3003..`, the error frames `20000088`, and the line "node 0 is now bus-off".
 4. `build/waveforms i2c` and `build/waveforms spi`. Look at the labels under the I2C picture. Look at how MOSI changes in mode 0 versus mode 1.
@@ -92,9 +92,9 @@ One rule matters: when an edge happens, whoever samples sees the value from just
 
 ### `models/` and `drivers/`
 
-- `models/temp_model.c`: a pretend temperature sensor with a pointer register and four 16-bit registers. Written from memory of the LM75/TMP102 family, not from a datasheet.
+- `models/temp_model.c`: a pretend temperature sensor with a pointer register and four 16-bit registers. Checked against the TI TMP102 datasheet on 22 Dec 2026 (read-only bits, 13-bit mode, comparator and interrupt alert); see `docs/LIMITS.md` for what was and was not checked.
 - `drivers/temp_sensor.c`: the firmware. A state machine `PROBE` then `WRITE_CONFIG` then `VERIFY` then `READY` then `READ_TEMP`. Each call to `ts_poll` does a little and returns. Bus errors that may go away (lost arbitration, timeout) are retried 3 times. A NACK is not retried. `ts_decode` turns the 12-bit register value into milli-degrees.
-- `models/flash_model.c`: a pretend NOR flash. Programming can only turn 1 bits into 0 (so it ANDs), erase sets a whole 4 KiB sector to 0xFF, programs and erases need write-enable first and run when chip select goes high, and the chip is busy for a few status reads.
+- `models/flash_model.c`: a pretend NOR flash. Programming can only turn 1 bits into 0 (so it ANDs), erase sets a whole 4 KiB sector to 0xFF, programs and erases need write-enable first and run when chip select goes high, and the chip is busy for a few status reads. Checked against the Winbond W25Q64JV-DTR datasheet (the same instruction set as the W25Q16JV) on 22 Dec 2026; the write-protect bits are not modelled.
 - `drivers/spi_flash.c`: write enable, check the latch, send the command, poll status until not busy, then the next page. One SPI transaction per `flash_drv_poll` call.
 
 ### What "firmware style" means here (use these words)

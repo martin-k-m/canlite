@@ -63,6 +63,22 @@ cl_status_t i2c_master_submit(i2c_master_t *m, const i2c_txn_t *txn) {
     return CL_OK;
 }
 
+cl_status_t i2c_master_bus_clear(i2c_master_t *m) {
+    if (m == NULL) {
+        return CL_ERR_ARG;
+    }
+    if (m->busy) {
+        return CL_ERR_BUSY;
+    }
+    m->busy = true;
+    m->result = CL_OK;
+    m->pending = CL_AGAIN; /* becomes CL_OK when SDA has been seen high */
+    m->bit = 0U;           /* counts the clock pulses sent */
+    m->waited = 0U;
+    m->state = I2C_M_BCLR_LOW;
+    return CL_OK;
+}
+
 /* Let go of both wires and report the result. */
 static void master_finish(i2c_master_t *m, cl_status_t status) {
     m->pull_sda = false;
@@ -241,6 +257,39 @@ static void master_step(i2c_master_t *m, bool sda, bool scl) {
         } else {
             m->pull_sda = false;
             master_byte_done(m, m->sending ? m->slave_acked : true);
+        }
+        break;
+    case I2C_M_BCLR_LOW:
+        m->pull_sda = false;
+        m->pull_scl = true;
+        m->state = I2C_M_BCLR_RISE;
+        break;
+    case I2C_M_BCLR_RISE:
+        m->pull_scl = false;
+        m->waited = 0U;
+        m->state = I2C_M_BCLR_HIGH;
+        break;
+    case I2C_M_BCLR_HIGH:
+        if (!scl) {
+            if (master_wait_expired(m)) {
+                master_finish(m, CL_ERR_TIMEOUT); /* somebody holds the clock low */
+            }
+            break;
+        }
+        m->bit++;
+        if (sda) {
+            m->pending = CL_OK;
+        }
+        m->state = I2C_M_BCLR_FALL;
+        break;
+    case I2C_M_BCLR_FALL:
+        m->pull_scl = true;
+        if (m->pending == CL_OK) {
+            m->state = I2C_M_STOP_SDA; /* SDA is free: finish with a STOP */
+        } else if (m->bit >= 9U) {
+            master_finish(m, CL_ERR_BUSY); /* 9 pulses and SDA is still low */
+        } else {
+            m->state = I2C_M_BCLR_RISE;
         }
         break;
     case I2C_M_STOP_SDA:

@@ -99,7 +99,11 @@ typedef enum {
     I2C_M_BIT_FALL,   /* pull SCL low */
     I2C_M_STOP_SDA,   /* SCL low: pull SDA low */
     I2C_M_STOP_SCL,   /* release SCL and wait until it is high */
-    I2C_M_STOP_DONE   /* release SDA while SCL is high: STOP */
+    I2C_M_STOP_DONE,  /* release SDA while SCL is high: STOP */
+    I2C_M_BCLR_LOW,   /* bus clear: pull SCL low */
+    I2C_M_BCLR_RISE,  /* bus clear: release SCL */
+    I2C_M_BCLR_HIGH,  /* bus clear: SCL is high, look at SDA */
+    I2C_M_BCLR_FALL   /* bus clear: pull SCL low again, then repeat or finish with a STOP */
 } i2c_master_state_t;
 
 typedef struct {
@@ -186,6 +190,14 @@ void i2c_slave_init(i2c_slave_t *s, uint8_t addr7, const i2c_slave_ops_t *ops, v
  * address or length, CL_ERR_ARG for NULL buffers that are needed. */
 cl_status_t i2c_master_submit(i2c_master_t *m, const i2c_txn_t *txn);
 bool i2c_master_busy(const i2c_master_t *m);
+/* Bus clear: the recovery in the I2C-bus specification (UM10204, section 3.1.16,
+ * "bus clear") for a slave that holds SDA low in the middle of a byte. The master
+ * sends up to 9 clock pulses, stops as soon as SDA is high, then sends a STOP.
+ * Result (i2c_master_result): CL_OK if SDA came free, CL_ERR_BUSY if it was still
+ * low after 9 pulses (a dead device: nothing a master can do), CL_ERR_TIMEOUT if
+ * a slave held the clock low for longer than the master's timeout.
+ * CL_ERR_BUSY from this call itself means a transaction is running. */
+cl_status_t i2c_master_bus_clear(i2c_master_t *m);
 /* Result of the last transaction: CL_OK, CL_ERR_NACK_ADDR, CL_ERR_NACK_DATA,
  * CL_ERR_ARB_LOST, CL_ERR_BUSY (bus never became free) or CL_ERR_TIMEOUT
  * (clock stretched too long). */
