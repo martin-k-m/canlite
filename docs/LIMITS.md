@@ -36,7 +36,7 @@ Read this before trusting a result.
 - No SPI. (canlite has SPI, tracelite does not read it.)
 - No DBC files, no signal decoding.
 - No live capture: it reads files and standard input, it does not open a socket.
-- Single thread. Memory for the CAN rules grows with the number of different ids and interfaces, not with log length; the findings list grows with the number of problems (a flood of identical findings is not capped).
+- Single thread. Memory for the CAN rules grows with the number of different ids and interfaces, not with log length; the findings list grows with the number of problems. Only `time-order` limits itself (it stops after five reports); the other rules do not cap a flood of findings.
 
 ## Numbers
 
