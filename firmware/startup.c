@@ -6,7 +6,7 @@
  */
 #include <stdint.h>
 
-#include "board_regs.h"
+#include "machine_regs.h"
 
 /* Symbols made by the linker script. Only their addresses mean something. */
 extern uint32_t _estack, _sidata, _sdata, _edata, _sbss, _ebss;

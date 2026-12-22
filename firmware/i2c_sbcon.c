@@ -2,7 +2,7 @@
 
 #include <stddef.h>
 
-#include "board_regs.h"
+#include "machine_regs.h"
 
 /* Result of the last transaction. There is one bus and one task that uses it. */
 static cl_status_t last_result = CL_OK;

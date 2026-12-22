@@ -1,4 +1,4 @@
-/* UART console: sending polls the hardware, receiving is interrupt driven. */
+/* UART console: sending polls a status bit, receiving is interrupt driven. */
 #ifndef FW_UART_H
 #define FW_UART_H
 

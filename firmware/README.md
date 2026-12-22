@@ -67,7 +67,7 @@ To change the temperature while it runs, add `-qmp` or use QEMU's monitor:
 3. `main` sets up the UART and its interrupt, creates the queues and the three tasks (all static memory).
 4. `vTaskStartScheduler` starts SysTick (1 ms) and switches to the highest-priority task.
 
-Files, in reading order: `mps2_an385.ld`, `startup.c`, `board_regs.h`, `uart.c`, `main.c`, `i2c_sbcon.c`, `FreeRTOSConfig.h`. Then [DEBUGGING.md](DEBUGGING.md).
+Files, in reading order: `mps2_an385.ld`, `startup.c`, `machine_regs.h`, `uart.c`, `main.c`, `i2c_sbcon.c`, `FreeRTOSConfig.h`. Then [DEBUGGING.md](DEBUGGING.md).
 
 ## Numbers
 

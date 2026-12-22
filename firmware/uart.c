@@ -1,7 +1,7 @@
 #include "uart.h"
 
 #include "FreeRTOS.h"
-#include "board_regs.h"
+#include "machine_regs.h"
 #include "queue.h"
 #include "semphr.h"
 

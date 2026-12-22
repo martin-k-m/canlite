@@ -15,7 +15,7 @@
 #include <string.h>
 
 #include "FreeRTOS.h"
-#include "board_regs.h"
+#include "machine_regs.h"
 #include "canlite/can_bus.h"
 #include "canlite/isotp.h"
 #include "i2c_sbcon.h"

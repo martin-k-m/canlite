@@ -3,8 +3,8 @@
  * A register is just a memory address you read and write through a volatile
  * pointer, so the compiler may not skip or reorder the access.
  */
-#ifndef BOARD_REGS_H
-#define BOARD_REGS_H
+#ifndef MACHINE_REGS_H
+#define MACHINE_REGS_H
 
 #include <stdint.h>
 
