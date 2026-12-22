@@ -35,4 +35,4 @@ What was run, when, and what it found. All on 21 December 2026, on one laptop (I
 - No mutation testing (unlike canlite).
 - No coverage measurement.
 - No test against a capture from a real vehicle or board.
-- Not run on macOS, Windows or with compilers other than gcc 15.2 and clang 21.1 (CI on GitHub uses gcc 14 and clang 18; see the workflow).
+- Not run on macOS, Windows or with compilers other than gcc 15.2 and clang 21.1 (GitHub Actions builds and tests with gcc 14 and clang 18, sanitizer and release, on ubuntu-24.04; all four jobs passed on the last push. Its first run failed on gcc 14 because of a false `-Wnull-dereference` warning inside libstdc++, fixed by reading input in chunks).
