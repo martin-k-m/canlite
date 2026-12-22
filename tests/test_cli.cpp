@@ -1,0 +1,361 @@
+#include <cctype>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "support.hpp"
+#include "tracelite/cli.hpp"
+#include "tracelite/report.hpp"
+
+using namespace tl;
+using namespace std::chrono_literals;
+
+namespace {
+
+struct Outcome {
+    int code{0};
+    std::string out;
+    std::string err;
+};
+
+Outcome run(std::vector<std::string_view> args, const std::string &stdin_text = "") {
+    std::istringstream in(stdin_text);
+    std::ostringstream out;
+    std::ostringstream err;
+    Outcome o;
+    o.code = run_cli(args, in, out, err);
+    o.out = out.str();
+    o.err = err.str();
+    return o;
+}
+
+std::string data(const char *name) {
+    return std::string(TRACELITE_TEST_DATA_DIR) + "/" + name;
+}
+
+// A small strict JSON syntax checker, so the --format json output is tested as JSON and not as
+// "text that looks like it". It accepts objects, arrays, strings, numbers, true/false/null.
+class JsonChecker {
+  public:
+    explicit JsonChecker(std::string_view s) : s_(s) {
+    }
+    bool valid() {
+        skip();
+        if (!value()) {
+            return false;
+        }
+        skip();
+        return pos_ == s_.size();
+    }
+
+  private:
+    void skip() {
+        while (pos_ < s_.size() && std::isspace(static_cast<unsigned char>(s_[pos_])) != 0) {
+            ++pos_;
+        }
+    }
+    bool literal(std::string_view word) {
+        if (s_.substr(pos_, word.size()) == word) {
+            pos_ += word.size();
+            return true;
+        }
+        return false;
+    }
+    bool value() {
+        if (pos_ >= s_.size()) {
+            return false;
+        }
+        const char c = s_[pos_];
+        if (c == '{') {
+            return object();
+        }
+        if (c == '[') {
+            return array();
+        }
+        if (c == '"') {
+            return string();
+        }
+        if (c == 't') {
+            return literal("true");
+        }
+        if (c == 'f') {
+            return literal("false");
+        }
+        if (c == 'n') {
+            return literal("null");
+        }
+        return number();
+    }
+    bool number() {
+        const std::size_t start = pos_;
+        if (pos_ < s_.size() && s_[pos_] == '-') {
+            ++pos_;
+        }
+        while (pos_ < s_.size() && std::isdigit(static_cast<unsigned char>(s_[pos_])) != 0) {
+            ++pos_;
+        }
+        return pos_ > start;
+    }
+    bool string() {
+        ++pos_; // opening quote
+        while (pos_ < s_.size()) {
+            const char c = s_[pos_++];
+            if (c == '"') {
+                return true;
+            }
+            if (static_cast<unsigned char>(c) < 0x20U) {
+                return false; // raw control characters are not allowed
+            }
+            if (c == '\\') {
+                if (pos_ >= s_.size()) {
+                    return false;
+                }
+                const char e = s_[pos_++];
+                if (e == 'u') {
+                    pos_ += 4;
+                } else if (std::string_view("\"\\/bfnrt").find(e) == std::string_view::npos) {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+    bool array() {
+        ++pos_;
+        skip();
+        if (pos_ < s_.size() && s_[pos_] == ']') {
+            ++pos_;
+            return true;
+        }
+        while (true) {
+            skip();
+            if (!value()) {
+                return false;
+            }
+            skip();
+            if (pos_ < s_.size() && s_[pos_] == ',') {
+                ++pos_;
+                continue;
+            }
+            if (pos_ < s_.size() && s_[pos_] == ']') {
+                ++pos_;
+                return true;
+            }
+            return false;
+        }
+    }
+    bool object() {
+        ++pos_;
+        skip();
+        if (pos_ < s_.size() && s_[pos_] == '}') {
+            ++pos_;
+            return true;
+        }
+        while (true) {
+            skip();
+            if (pos_ >= s_.size() || s_[pos_] != '"' || !string()) {
+                return false;
+            }
+            skip();
+            if (pos_ >= s_.size() || s_[pos_++] != ':') {
+                return false;
+            }
+            skip();
+            if (!value()) {
+                return false;
+            }
+            skip();
+            if (pos_ < s_.size() && s_[pos_] == ',') {
+                ++pos_;
+                continue;
+            }
+            if (pos_ < s_.size() && s_[pos_] == '}') {
+                ++pos_;
+                return true;
+            }
+            return false;
+        }
+    }
+    std::string_view s_;
+    std::size_t pos_{0};
+};
+
+} // namespace
+
+TEST_CASE("the JSON checker itself rejects bad JSON") {
+    CHECK(JsonChecker(R"({"a": [1, 2, {"b": "c\n"}], "d": true})").valid());
+    CHECK_FALSE(JsonChecker(R"({"a": [1, 2})").valid());
+    CHECK_FALSE(JsonChecker(R"({"a" 1})").valid());
+    CHECK_FALSE(JsonChecker("{\"a\": \"line\nbreak\"}").valid());
+    CHECK_FALSE(JsonChecker(R"({"a": 1,})").valid());
+    CHECK_FALSE(JsonChecker(R"({"a": 1} x)").valid());
+}
+
+TEST_CASE("--help and --version") {
+    const Outcome help = run({"--help"});
+    CHECK(help.code == kExitOk);
+    CHECK(help.out.find("usage:") != std::string::npos);
+    const Outcome version = run({"--version"});
+    CHECK(version.code == kExitOk);
+    CHECK(version.out == "tracelite 0.1.0\n");
+}
+
+TEST_CASE("usage errors exit with 2 and explain themselves") {
+    for (const auto &args : std::vector<std::vector<std::string_view>>{
+             {},
+             {"frobnicate", "x"},
+             {"check"},
+             {"check", "--rate"},
+             {"check", "--rate", "bogus", "-"},
+             {"check", "--period", "0x100", "-"},
+             {"check", "--storm", "1/5ms", "-"},
+             {"check", "--storm", "x", "-"},
+             {"check", "--fail-on", "maybe", "-"},
+             {"check", "--format", "xml", "-"},
+             {"check", "--i2c-max-khz", "fast", "-"},
+             {"check", "--nonsense", "-"},
+             {"stats", "--rate", "0x100:1/1ms", "-"},
+         }) {
+        const Outcome o = run(args);
+        CHECK(o.code == kExitUsage);
+        CHECK_FALSE(o.err.empty());
+    }
+    const Outcome missing = run({"check", "/definitely/not/here.log"});
+    CHECK(missing.code == kExitUsage);
+    CHECK(missing.err.find("cannot open") != std::string::npos);
+}
+
+TEST_CASE("argument value parsers") {
+    CHECK(parse_id_text("0x100").value() == 0x100);
+    CHECK(parse_id_text("7e8").value() == 0x7E8);
+    CHECK(parse_id_text("1FFFFFFF").value() == 0x1FFFFFFF);
+    CHECK_FALSE(parse_id_text("20000000"));
+    CHECK_FALSE(parse_id_text("0x"));
+    CHECK_FALSE(parse_id_text("zz"));
+    CHECK(parse_duration("50").value() == 50ms);
+    CHECK(parse_duration("50ms").value() == 50ms);
+    CHECK(parse_duration("250us").value() == 250us);
+    CHECK_FALSE(parse_duration("0"));
+    CHECK_FALSE(parse_duration("-5ms"));
+    CHECK_FALSE(parse_duration("5s"));
+    CHECK_FALSE(parse_duration(""));
+    const RateLimit r = parse_rate_spec("0x100:10/50ms").value();
+    CHECK(r.id == 0x100);
+    CHECK(r.max_count == 10);
+    CHECK(r.window == 50ms);
+    CHECK_FALSE(parse_rate_spec("0x100:0/50ms"));
+    CHECK_FALSE(parse_rate_spec("0x100:300/50ms"));
+    CHECK_FALSE(parse_rate_spec("0x100:10"));
+    const PeriodSpec p = parse_period_spec("0x100:10ms").value();
+    CHECK(p.period == 10ms);
+    CHECK(p.tolerance_percent == 20);
+    CHECK(parse_period_spec("0x100:10ms:5").value().tolerance_percent == 5);
+    CHECK_FALSE(parse_period_spec("0x100:10ms:101"));
+    CHECK_FALSE(parse_period_spec("0x100:10ms:5:1"));
+}
+
+TEST_CASE("check reads standard input with '-' and the exit code follows --fail-on") {
+    const std::string log = "0.1 i2c0 START\n0.2 i2c0 ADDR 33 W NACK\n0.3 i2c0 STOP\n"; // an error
+    const Outcome def = run({"check", "-"}, log);
+    CHECK(def.code == kExitFindings);
+    CHECK(def.out.find("[error]") != std::string::npos);
+    CHECK(def.out.find("no device answered address 0x33") != std::string::npos);
+    CHECK(run({"check", "--fail-on", "critical", "-"}, log).code == kExitOk);
+    CHECK(run({"check", "--fail-on", "info", "-"}, log).code == kExitFindings);
+    const std::string quiet = "(0.1) can0 123#01\n";
+    CHECK(run({"check", "-"}, quiet).code == kExitOk);
+    CHECK(run({"check", "-"}, quiet).out.find("no findings") != std::string::npos);
+}
+
+TEST_CASE("lines that are not understood make check fail, and are shown with their line number") {
+    const Outcome o = run({"check", "-"}, "(0.1) can0 123#01\nnot a log line\n");
+    CHECK(o.code == kExitFindings);
+    CHECK(o.out.find("line 2: not understood") != std::string::npos);
+    CHECK(run({"check", "--fail-on", "critical", "-"}, "garbage\n").code == kExitOk);
+}
+
+TEST_CASE("check options reach the rules") {
+    const std::string burst = "(0.001) can0 100#\n(0.002) can0 100#\n(0.003) can0 100#\n";
+    CHECK(run({"check", "-"}, burst).out.find("can-rate") == std::string::npos);
+    const Outcome o = run({"check", "--rate", "0x100:2/10ms", "--fail-on", "warning", "-"}, burst);
+    CHECK(o.out.find("can-rate") != std::string::npos);
+    CHECK(o.code == kExitFindings);
+    const Outcome p = run({"check", "--period", "0x100:1ms", "--fail-on", "warning", "-"},
+                          "(0.000) can0 100#\n(0.010) can0 100#\n");
+    CHECK(p.out.find("can-period") != std::string::npos);
+    const Outcome speed =
+        run({"check", "--i2c-max-khz", "50", "--fail-on", "warning", "-"},
+            "0.000010 i2c0 START\n0.000100 i2c0 ADDR 48 W ACK\n"
+            "0.000190 i2c0 DATA 01 ACK\n0.000280 i2c0 DATA 02 ACK\n0.000290 i2c0 STOP\n");
+    CHECK(speed.out.find("i2c-timing") != std::string::npos);
+}
+
+TEST_CASE("canlite's bus demo through the command line") {
+    const Outcome o = run({"check", "--period", "0x100:10ms", data("canlite-bus-demo.log")});
+    CHECK(o.code == kExitFindings); // it has an error storm (error) and a bus-off (critical)
+    CHECK(o.out.find("went bus-off") != std::string::npos);
+    CHECK(o.out.find("summary: 73 lines, 65 events (28 CAN frames, 34 error frames, 3 node state "
+                     "notes, 0 I2C events), 0 lines not understood") != std::string::npos);
+    CHECK(run({"check", "--fail-on", "critical", "--period", "0x100:10ms",
+               data("canlite-bus-demo.log")})
+              .code == kExitFindings);
+}
+
+TEST_CASE("canlite's I2C trace and the kernel capture are clean") {
+    CHECK(run({"check", "--fail-on", "info", data("canlite-i2c-sensor.trace")}).code == kExitOk);
+    CHECK(run({"check", "--fail-on", "warning", data("canlite-vcan-isotp-excerpt.log")}).code ==
+          kExitOk);
+}
+
+TEST_CASE("several files in one run, worst exit code wins") {
+    const Outcome o =
+        run({"check", data("canlite-i2c-sensor.trace"), data("canlite-bus-demo.log")});
+    CHECK(o.code == kExitFindings);
+    CHECK(o.out.find("tracelite check") != std::string::npos);
+    CHECK(o.out.rfind("tracelite check") > o.out.find("tracelite check")); // two headings
+}
+
+TEST_CASE("json output is valid JSON, also with awkward text") {
+    for (const char *file :
+         {"canlite-bus-demo.log", "canlite-i2c-sensor.trace", "canlite-vcan-isotp-excerpt.log"}) {
+        const Outcome o = run({"check", "--format", "json", "--period", "0x100:10ms", data(file)});
+        CHECK_MESSAGE(JsonChecker(o.out).valid(), file << "\n" << o.out);
+        CHECK(o.out.find("\"findings\"") != std::string::npos);
+    }
+    // a line that is not understood has quotes and a backslash in the message path
+    const Outcome o = run({"check", "--format", "json", "-"}, "(0.1) can0 \"12\\#\n\x01\n");
+    CHECK(JsonChecker(o.out).valid());
+    CHECK(json_escape("a\"b\\c\n\t\x01") == "a\\\"b\\\\c\\n\\t\\u0001");
+}
+
+TEST_CASE("stats and dump") {
+    const Outcome s = run({"stats", data("canlite-bus-demo.log")});
+    CHECK(s.code == kExitOk);
+    CHECK(s.out.find("0x100") != std::string::npos);
+    CHECK(s.out.find("0x7E8") != std::string::npos);
+    const Outcome i = run({"stats", data("canlite-i2c-sensor.trace")});
+    CHECK(i.out.find("0x48") != std::string::npos);
+    const Outcome d = run({"dump", data("canlite-vcan-isotp-excerpt.log")});
+    CHECK(d.code == kExitOk);
+    CHECK(d.out.find("FD+BRS id=0x1FFFFFF0 len=64") != std::string::npos);
+    CHECK(d.out.find("RTR id=0x321") != std::string::npos);
+    const Outcome states = run({"dump", data("canlite-bus-demo.log")});
+    CHECK(states.out.find("STATE node=0 bus-off") != std::string::npos);
+    CHECK(states.out.find("ERROR classes=0x40 bus-off") != std::string::npos);
+    CHECK(run({"dump", "-"}, "junk\n").code == kExitFindings);
+}
+
+TEST_CASE("a file is closed again: reading the same file many times works") {
+    for (int i = 0; i < 300; ++i) {
+        CHECK(run({"stats", data("canlite-i2c-sensor.trace")}).code == kExitOk);
+    }
+}
+
+TEST_CASE("format_time") {
+    CHECK(format_time(Timestamp(0)) == "0.000000");
+    CHECK(format_time(Timestamp(1'234'567)) == "1.234567");
+    CHECK(format_time(Timestamp(5)) == "0.000005");
+}
