@@ -70,6 +70,9 @@ int main(int argc, char **argv) {
             }
         }
     }
+    /* The driver has its answer as soon as the master lets go of the bus. Run a few more ticks so
+     * the monitor sees the STOP and the trace ends with a complete transaction. */
+    (void)i2c_bus_run_until_idle(&bus, 1000U);
     if (trace != stdout) {
         (void)fclose(trace);
     }
