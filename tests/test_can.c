@@ -225,7 +225,7 @@ static void test_decode_rejects_damage(void) {
 
     /* Flip every single bit before the tail: must never decode to the same frame. */
     for (size_t i = 0; i < w.n; i++) {
-        uint8_t copy[CAN_BITS_MAX];
+        uint8_t copy[CAN_BITS_MAX] = {0};
         memcpy(copy, w.bits, w.n);
         copy[i] ^= 1U;
         cl_status_t st = can_decode_bits(copy, w.n, &out, NULL);
@@ -237,7 +237,7 @@ static void test_decode_rejects_damage(void) {
     }
 
     /* Specific error codes. */
-    uint8_t copy[CAN_BITS_MAX];
+    uint8_t copy[CAN_BITS_MAX] = {0};
     memcpy(copy, w.bits, w.n);
     copy[0] = 1; /* SOF recessive */
     CHECK(can_decode_bits(copy, w.n, &out, NULL) == CL_ERR_FORM);
@@ -251,7 +251,7 @@ static void test_decode_rejects_damage(void) {
     CHECK(can_decode_bits(w.bits, w.n, NULL, NULL) == CL_ERR_ARG);
 
     /* Six dominant bits in a row: stuff error. */
-    uint8_t six[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    const uint8_t six[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     CHECK(can_decode_bits(six, 8, &out, NULL) == CL_ERR_STUFF);
 
     /* Damage the CRC without breaking stuffing: find a flip that gives CL_ERR_CRC. */

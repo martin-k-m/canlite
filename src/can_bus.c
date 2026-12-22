@@ -89,7 +89,7 @@ void can_bus_set_event_sink(can_bus_t *bus, can_event_fn fn, void *ctx) {
 
 int can_bus_add_node(can_bus_t *bus, bool listen_only) {
     if (bus == NULL) {
-        return (int)CL_ERR_ARG;
+        return CL_ERR_ARG; /* enum constants are ints in C */
     }
     for (unsigned i = 0; i < CAN_BUS_MAX_NODES; i++) {
         if (!bus->node[i].attached) {
@@ -100,7 +100,7 @@ int can_bus_add_node(can_bus_t *bus, bool listen_only) {
             return (int)i;
         }
     }
-    return (int)CL_ERR_RANGE;
+    return CL_ERR_RANGE;
 }
 
 cl_status_t can_bus_send(can_bus_t *bus, int node, const can_frame_t *f) {

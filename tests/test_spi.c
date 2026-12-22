@@ -132,7 +132,13 @@ static void test_arguments(void) {
     memset(&e, 0, sizeof(e));
     CHECK(spi_bus_init(NULL, 1000000, SPI_MODE0) == CL_ERR_ARG);
     CHECK(spi_bus_init(&bus, 10, SPI_MODE0) == CL_ERR_RANGE);
-    CHECK(spi_bus_init(&bus, 1000000, (spi_mode_t)7) == CL_ERR_RANGE);
+    /* A mode number outside 0..3. volatile and NOLINT because the static analyser
+     * rightly dislikes casting 7 to an enum; here it is the point of the test. */
+    volatile unsigned bad_mode = 7U;
+    // NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
+    const cl_status_t bad = spi_bus_init(&bus, 1000000, (spi_mode_t)bad_mode);
+    // NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)
+    CHECK(bad == CL_ERR_RANGE);
     REQUIRE(spi_bus_init(&bus, 1000000, SPI_MODE0) == CL_OK);
     uint8_t b[1] = {0};
     CHECK(spi_bus_transfer(&bus, 0, b, b, 1) == CL_ERR_ARG); /* no slave yet */

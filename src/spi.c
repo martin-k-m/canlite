@@ -55,10 +55,10 @@ void spi_slave_init(spi_slave_t *s, spi_mode_t mode, const spi_slave_ops_t *ops,
 
 int spi_bus_add_slave(spi_bus_t *bus, spi_slave_t *s) {
     if (bus == NULL || s == NULL) {
-        return (int)CL_ERR_ARG;
+        return CL_ERR_ARG; /* enum constants are ints in C */
     }
     if (bus->nslaves >= SPI_MAX_SLAVES) {
-        return (int)CL_ERR_RANGE;
+        return CL_ERR_RANGE;
     }
     bus->slave[bus->nslaves] = s;
     bus->nslaves++;

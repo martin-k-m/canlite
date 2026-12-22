@@ -68,7 +68,7 @@ static void test_arbitration_lowest_id_wins(void) {
     int n2 = can_bus_add_node(&bus, false);
     int mon = can_bus_add_node(&bus, true);
     static const uint32_t ids[3] = {0x300, 0x100, 0x200};
-    int nodes[3] = {n0, n1, n2};
+    const int nodes[3] = {n0, n1, n2};
     for (int i = 0; i < 3; i++) {
         can_frame_t f = mk(ids[i], 2, (uint8_t)i);
         REQUIRE(can_bus_send(&bus, nodes[i], &f) == CL_OK);

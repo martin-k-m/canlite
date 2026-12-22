@@ -147,14 +147,14 @@ static void test_bit_timing_is_four_ticks_per_bit(void) {
     CHECK(i2c_bus_run_until_idle(&r.bus, 2000));
     REQUIRE(r.log.n == 5);
     /* between two byte-ends there are 9 clock periods = 36 ticks = 90 us at 100 kHz */
-    CHECK(r.log.ev[2].t_ns - r.log.ev[1].t_ns == 36U * 2500U);
-    CHECK(r.log.ev[3].t_ns - r.log.ev[2].t_ns == 36U * 2500U);
+    CHECK(r.log.ev[2].t_ns - r.log.ev[1].t_ns == 36ULL * 2500ULL);
+    CHECK(r.log.ev[3].t_ns - r.log.ev[2].t_ns == 36ULL * 2500ULL);
     /* the same at 400 kHz takes a quarter of the time per tick */
     rig_init(&r, 400000);
     CHECK(r.bus.tick_ns == 625);
     REQUIRE(i2c_master_submit(&r.m1, &t) == CL_OK);
     CHECK(i2c_bus_run_until_idle(&r.bus, 2000));
-    CHECK(r.log.ev[3].t_ns - r.log.ev[2].t_ns == 36U * 625U);
+    CHECK(r.log.ev[3].t_ns - r.log.ev[2].t_ns == 36ULL * 625ULL);
 }
 
 static void test_read_bytes(void) {
@@ -359,7 +359,7 @@ static void test_busy_bus_timeout(void) {
 static void test_submit_validation(void) {
     i2c_master_t m;
     i2c_master_init(&m);
-    uint8_t b[2] = {0, 0};
+    const uint8_t b[2] = {0, 0};
     i2c_txn_t t = txn(0x48, b, 2, NULL, 0);
     CHECK(i2c_master_submit(NULL, &t) == CL_ERR_ARG);
     CHECK(i2c_master_submit(&m, NULL) == CL_ERR_ARG);
@@ -389,7 +389,7 @@ static void test_random_register_traffic(void) {
     for (int round = 0; round < 150; round++) {
         seed = seed * 1664525U + 1013904223U;
         const bool to_second = ((seed >> 20) & 1U) != 0U;
-        regdev_t *dev = to_second ? &r.d2 : &r.d1;
+        const regdev_t *dev = to_second ? &r.d2 : &r.d1;
         uint8_t *model = to_second ? model2 : model1;
         r.s1.stretch_ticks = (seed >> 24) % 3U == 0U ? 12U : 0U;
         r.s2.stretch_ticks = (seed >> 26) % 2U == 0U ? 5U : 0U;

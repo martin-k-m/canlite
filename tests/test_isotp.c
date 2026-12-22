@@ -386,7 +386,7 @@ static void test_argument_checks(void) {
     CHECK(isotp_init(&it, &c, buf, 8) == CL_ERR_RANGE);
     c.stmin = 0;
     REQUIRE(isotp_init(&it, &c, buf, 8) == CL_OK);
-    uint8_t m[8] = {0};
+    const uint8_t m[8] = {0};
     CHECK(isotp_send(&it, m, 0, 0) == CL_ERR_RANGE);
     CHECK(isotp_send(&it, m, 4096, 0) == CL_ERR_RANGE);
     CHECK(isotp_send(&it, NULL, 4, 0) == CL_ERR_ARG);

@@ -43,7 +43,7 @@ static size_t sf_capacity(const isotp_cfg_t *c) {
 /* Start a frame to send: ids and flags are set, data bytes are padded and the
  * length is rounded up to a valid CAN length. */
 static void finish_frame(const isotp_cfg_t *c, can_frame_t *out, size_t used) {
-    size_t total = used;
+    size_t total;
     if (c->frame_len > 8U) {
         uint8_t up = 0U;
         (void)can_fd_round_up((uint8_t)used, &up);
