@@ -1,4 +1,5 @@
 #include <format>
+#include <sstream>
 #include <string>
 
 #include "support.hpp"
@@ -318,4 +319,15 @@ TEST_CASE("damaged lines never crash the parser") {
     }
     CHECK(parsed_ok > 100);  // the damage is not so heavy that nothing survives
     CHECK(parsed_bad > 100); // and not so light that nothing is rejected
+}
+
+TEST_CASE("read_all returns every byte, across chunk sizes") {
+    for (const std::size_t size : {0U, 1U, 65535U, 65536U, 65537U, 200000U}) {
+        const std::string text(size, 'x');
+        std::istringstream in(text);
+        std::string out = "old contents are replaced";
+        CHECK(tl::read_all(in, out));
+        CHECK(out.size() == size);
+        CHECK(out == text);
+    }
 }

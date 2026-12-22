@@ -6,7 +6,7 @@ Read this before trusting a result.
 
 - tracelite reads log files. It was never run against a live bus, a real CAN transceiver, a real I2C part or a bus analyser.
 - The inputs it was tested on are: three logs from canlite (a simulator), one `candump -L` capture of a Linux virtual CAN interface (`vcan0`) running the kernel's ISO-TP, and one hand-written I2C trace with faults (`examples/i2c-faults.trace`). None is a recording of a real vehicle or board.
-- The rules were checked by unit tests (77 test cases) written from the rules' own definitions. No real-world capture has been used to check that the rules are right. Expect false alarms and misses on real logs.
+- The rules were checked by unit tests (78 test cases) written from the rules' own definitions. No real-world capture has been used to check that the rules are right. Expect false alarms and misses on real logs.
 
 ## Formats it understands
 

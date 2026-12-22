@@ -1,5 +1,6 @@
 #include "tracelite/parse.hpp"
 
+#include <array>
 #include <charconv>
 #include <cstdint>
 #include <iterator>
@@ -331,7 +332,13 @@ ParsedLine parse_line(std::string_view line, std::size_t line_number) {
 }
 
 bool read_all(std::istream &in, std::string &out) {
-    out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    out.clear();
+    std::array<char, 65536> chunk{};
+    // A short read at the end of the stream still delivers its bytes (gcount), so keep
+    // going until a read delivers none.
+    while (in.read(chunk.data(), static_cast<std::streamsize>(chunk.size())) || in.gcount() > 0) {
+        out.append(chunk.data(), static_cast<std::size_t>(in.gcount()));
+    }
     return !in.bad();
 }
 

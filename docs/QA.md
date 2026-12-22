@@ -4,8 +4,8 @@ What was run, when, and what it found. All on 21 December 2026, on one laptop (I
 
 | Check | Result |
 |---|---|
-| Unit tests, AddressSanitizer + UBSan, Debug | 77 test cases, 15,791 assertions, 0 failed |
-| Unit tests, optimised build (`-O3`, warnings as errors) | 77 test cases, 15,791 assertions, 0 failed |
+| Unit tests, AddressSanitizer + UBSan, Debug | 78 test cases, 15,809 assertions, 0 failed |
+| Unit tests, optimised build (`-O3`, warnings as errors) | 78 test cases, 15,809 assertions, 0 failed |
 | Warnings as errors, gcc | clean (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast` and more, see CMakeLists.txt) |
 | Compiles with clang 21 | the library, command line and fuzz target do; the unit tests were run with gcc only |
 | clang-format | clean |
@@ -18,7 +18,7 @@ What was run, when, and what it found. All on 21 December 2026, on one laptop (I
 
 ## What the tests cover
 
-- `test_parse.cpp` (19 cases): every candump variant (classic, FD, remote, error frames, 11-bit and 29-bit ids), canlite's state notes, I2C lines, bad input of many kinds, a round trip of 5,000 random frames (print then parse gives the same frame), 20,000 randomly damaged lines (no crash), and the three canlite sample logs parse with 0 lines not understood.
+- `test_parse.cpp` (20 cases): every candump variant (classic, FD, remote, error frames, 11-bit and 29-bit ids), canlite's state notes, I2C lines, bad input of many kinds, a round trip of 5,000 random frames (print then parse gives the same frame), 20,000 randomly damaged lines (no crash), and the three canlite sample logs parse with 0 lines not understood, and `read_all` returns every byte across chunk sizes.
 - `test_rules.cpp` (37 cases): each rule with a log that should trigger it and one that should not, including edge cases (exactly at the limit, a log that never contains the id).
 - `test_cli.cpp` (14 cases): arguments, exit codes, standard input, JSON output checked by a strict syntax checker, unreadable files.
 - `test_ring_buffer.cpp` (7 cases): `constexpr` use checked by `static_assert`, wrap-around, iterator requirements.

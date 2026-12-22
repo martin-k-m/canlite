@@ -13,7 +13,7 @@ You need a C++20 compiler with `std::format`, CMake 3.24+ and network access onc
 ```sh
 git clone https://github.com/martin-k-m/tracelite.git && cd tracelite
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 4
-build/tracelite_tests                                          # 77 test cases
+build/tracelite_tests                                          # 78 test cases
 build/tracelite check --period 0x100:10ms tests/data/canlite-bus-demo.log
 build/tracelite check examples/i2c-faults.trace
 ```
@@ -99,7 +99,7 @@ All measured on 21 December 2026 on one laptop (Intel Core Ultra 9 285H, WSL2 Ub
 
 The ring buffer number is a micro-benchmark of one access pattern, not a general claim. Run `build/tracelite_bench` to repeat it.
 
-Tests: 77 test cases, 15,791 assertions, run under AddressSanitizer and UBSan and in an optimised build. See [docs/QA.md](docs/QA.md) for the fuzzing run and the lint results.
+Tests: 78 test cases, 15,809 assertions, run under AddressSanitizer and UBSan and in an optimised build. See [docs/QA.md](docs/QA.md) for the fuzzing run and the lint results.
 
 ## Layout
 
