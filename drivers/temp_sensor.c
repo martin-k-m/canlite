@@ -32,14 +32,14 @@ static cl_status_t send(ts_t *ts, const i2c_txn_t *t) {
     return st;
 }
 
-static cl_status_t submit_read_reg(ts_t *ts, uint8_t reg) {
+static cl_status_t submit_read_reg(ts_t *ts, uint8_t reg, size_t len) {
     ts->wbuf[0] = reg;
     i2c_txn_t t;
     t.addr7 = ts->addr7;
     t.wbuf = ts->wbuf;
     t.wlen = 1U;
     t.rbuf = ts->rbuf;
-    t.rlen = 2U;
+    t.rlen = len;
     return send(ts, &t);
 }
 
@@ -50,7 +50,7 @@ static cl_status_t submit_write_config(ts_t *ts) {
     i2c_txn_t t;
     t.addr7 = ts->addr7;
     t.wbuf = ts->wbuf;
-    t.wlen = 3U;
+    t.wlen = 1U + (size_t)ts->config_len;
     t.rbuf = NULL;
     t.rlen = 0U;
     return send(ts, &t);
@@ -62,7 +62,7 @@ static void fail(ts_t *ts, cl_status_t why) {
     ts->in_flight = false;
 }
 
-cl_status_t ts_init(ts_t *ts, const i2c_hal_t *hal, uint8_t addr7) {
+static cl_status_t init_common(ts_t *ts, const i2c_hal_t *hal, uint8_t addr7, uint8_t config_len) {
     if (ts == NULL || hal == NULL || hal->submit == NULL || hal->busy == NULL ||
         hal->result == NULL) {
         return CL_ERR_ARG;
@@ -73,8 +73,17 @@ cl_status_t ts_init(ts_t *ts, const i2c_hal_t *hal, uint8_t addr7) {
     memset(ts, 0, sizeof(*ts));
     ts->hal = *hal;
     ts->addr7 = addr7;
+    ts->config_len = config_len;
     ts->state = TS_PROBE;
     return CL_OK;
+}
+
+cl_status_t ts_init(ts_t *ts, const i2c_hal_t *hal, uint8_t addr7) {
+    return init_common(ts, hal, addr7, 2U);
+}
+
+cl_status_t ts_init_config8(ts_t *ts, const i2c_hal_t *hal, uint8_t addr7) {
+    return init_common(ts, hal, addr7, 1U);
 }
 
 cl_status_t ts_start_read(ts_t *ts) {
@@ -135,7 +144,8 @@ static void on_result(ts_t *ts, cl_status_t result) {
         ts->state = TS_VERIFY;
         break;
     case TS_VERIFY:
-        if (ts->rbuf[0] == WANT_CONFIG_HI && ts->rbuf[1] == WANT_CONFIG_LO) {
+        if (ts->rbuf[0] == WANT_CONFIG_HI &&
+            (ts->config_len == 1U || ts->rbuf[1] == WANT_CONFIG_LO)) {
             ts->state = TS_READY;
         } else {
             fail(ts, CL_ERR_DEVICE); /* it did not keep what we wrote */
@@ -184,13 +194,13 @@ cl_status_t ts_poll(ts_t *ts) {
     switch (ts->state) {
     case TS_PROBE:
     case TS_VERIFY:
-        st = submit_read_reg(ts, TEMP_REG_CONFIG);
+        st = submit_read_reg(ts, TEMP_REG_CONFIG, ts->config_len);
         break;
     case TS_WRITE_CONFIG:
         st = submit_write_config(ts);
         break;
     case TS_READ_TEMP:
-        st = submit_read_reg(ts, TEMP_REG_TEMP);
+        st = submit_read_reg(ts, TEMP_REG_TEMP, 2U);
         break;
     case TS_READY:
         return CL_OK;

@@ -43,3 +43,11 @@ The fuzz replay catches only bugs where the decoder and encoder disagree. A bug 
 - The sensor and flash models against real parts. They were compared with datasheets on 22 Dec (see LIMITS.md for which, and what was not read).
 - Other compilers or targets: only gcc on x86-64 Linux was used to build and run, with clang used for clang-tidy and libFuzzer.
 - Windows and macOS builds. The library itself is portable C, but `tools/vcan_demo` is Linux only and nothing here was built on those systems.
+
+## 22 December 2026: FreeRTOS firmware
+
+Ubuntu (WSL2), arm-none-eabi-gcc 14.2.1, QEMU 10.2.1, FreeRTOS V11.3.3.
+
+- `make rtos-test`: 13 tests in QEMU, 0 failures.
+- `make test`: 94 tests, 42,568 checks, 0 failures (one new test for the one-byte sensor config).
+- `make nomalloc`, `make fuzz-replay`, `make lint`: clean. `lint` covers the firmware for formatting only.

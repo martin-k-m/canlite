@@ -41,6 +41,7 @@ typedef struct {
     ts_state_t state;
     bool in_flight; /* a transaction was submitted and has not been collected yet */
     uint8_t retries;
+    uint8_t config_len; /* config register size in bytes: 2 (TMP102) or 1 (TMP105) */
     cl_status_t last_error;
     uint8_t wbuf[3];
     uint8_t rbuf[2];
@@ -50,6 +51,10 @@ typedef struct {
 
 /* Starts the bring-up sequence; call ts_poll() until it stops returning CL_AGAIN. */
 cl_status_t ts_init(ts_t *ts, const i2c_hal_t *hal, uint8_t addr7);
+/* The same, for a part whose configuration register is one byte wide, such as
+ * the TMP105 (the sensor QEMU models). The first config byte means the same
+ * thing on both, so only the length of the config transfers differs. */
+cl_status_t ts_init_config8(ts_t *ts, const i2c_hal_t *hal, uint8_t addr7);
 /* Ask for a new reading. CL_ERR_STATE unless the driver is READY. */
 cl_status_t ts_start_read(ts_t *ts);
 /* Advance the state machine. CL_AGAIN: still working. CL_OK: idle and healthy.
