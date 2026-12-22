@@ -4,5 +4,6 @@
 
 void run_can_tests(void);
 void run_can_bus_tests(void);
+void run_isotp_tests(void);
 
 #endif
