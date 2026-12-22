@@ -23,7 +23,7 @@ TEST_SRC := $(sort $(wildcard tests/*.c))
 LIB_OBJ := $(patsubst %.c,$(BUILD)/lib/%.o,$(LIB_SRC))
 SAN_OBJ := $(patsubst %.c,$(BUILD)/san/%.o,$(LIB_SRC) $(TEST_SRC))
 ALL_C := $(LIB_SRC) $(TEST_SRC) $(wildcard examples/*.c) $(wildcard tools/*.c) $(wildcard fuzz/*.c)
-ALL_H := $(wildcard include/canlite/*.h) $(wildcard drivers/*.h) $(wildcard models/*.h) tests/minitest.h
+ALL_H := $(wildcard include/canlite/*.h) $(wildcard drivers/*.h) $(wildcard models/*.h) $(wildcard fuzz/*.h) tests/minitest.h
 
 .PHONY: all test test-plain lint nomalloc fuzz fuzz-replay examples all-checks clean format
 
@@ -57,10 +57,10 @@ lint: lint-cppcheck lint-tidy lint-format
 lint-cppcheck:
 	cppcheck --error-exitcode=1 --enable=warning,style,performance,portability \
 	  --inline-suppr --std=c11 --suppress=missingIncludeSystem --suppress=unusedFunction \
-	  --quiet $(INC) $(ALL_C)
+	  --quiet $(INC) -Ifuzz $(ALL_C)
 
 lint-tidy:
-	clang-tidy --quiet $(ALL_C) -- $(WARN) $(INC) -D_POSIX_C_SOURCE=200809L
+	clang-tidy --quiet $(ALL_C) -- $(WARN) $(INC) -Ifuzz -D_POSIX_C_SOURCE=200809L
 
 lint-format:
 	clang-format --dry-run -Werror $(ALL_C) $(ALL_H)
@@ -79,22 +79,31 @@ nomalloc: $(BUILD)/libcanlite.a
 
 FUZZ_SRC := fuzz/fuzz_decode.c src/can.c src/status.c
 
-# Replays every file in fuzz/corpus through the decoder, with sanitizers.
+# Replays every file in fuzz/corpus through the decoder, then 200000 seeded random
+# inputs (always the same ones), all with sanitizers. No libFuzzer needed.
 $(BUILD)/fuzz_replay: fuzz/replay_main.c $(FUZZ_SRC)
 	@mkdir -p $(BUILD)
-	$(CC) $(WARN) $(INC) -O1 -g $(SAN) $^ -o $@
+	$(CC) $(WARN) $(INC) -Ifuzz -D_POSIX_C_SOURCE=200809L -O1 -g $(SAN) $^ -o $@
 
 fuzz-replay: $(BUILD)/fuzz_replay
 	$(BUILD)/fuzz_replay fuzz/corpus
+	$(BUILD)/fuzz_replay --seeded 200000 1
 
+# Real coverage-guided fuzzing with libFuzzer (needs clang). 60 seconds by default;
+# FUZZ_SECONDS=600 make fuzz  for longer. Any crash file lands in the current folder.
+FUZZ_SECONDS ?= 60
 $(BUILD)/fuzz_libfuzzer: $(FUZZ_SRC)
 	@mkdir -p $(BUILD)
-	$(CLANG) -std=c11 $(INC) -O1 -g -fsanitize=fuzzer,address,undefined $^ -o $@
+	$(CLANG) -std=c11 $(INC) -Ifuzz -O1 -g -fsanitize=fuzzer,address,undefined $^ -o $@
 
 fuzz: $(BUILD)/fuzz_libfuzzer
 	@mkdir -p $(BUILD)/fuzz_work
 	cp -n fuzz/corpus/* $(BUILD)/fuzz_work/ 2>/dev/null || true
-	$(BUILD)/fuzz_libfuzzer -max_total_time=60 -max_len=900 $(BUILD)/fuzz_work
+	$(BUILD)/fuzz_libfuzzer -max_total_time=$(FUZZ_SECONDS) -max_len=900 $(BUILD)/fuzz_work
+
+# Shrink the working corpus to the files that add coverage, and keep them in the repo.
+fuzz-merge: $(BUILD)/fuzz_libfuzzer
+	$(BUILD)/fuzz_libfuzzer -merge=1 -max_len=900 fuzz/corpus $(BUILD)/fuzz_work
 
 # --- examples and tools --------------------------------------------------
 

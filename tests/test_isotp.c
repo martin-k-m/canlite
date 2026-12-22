@@ -174,6 +174,57 @@ static void test_block_size_and_stmin(void) {
     CHECK(n == 100 && memcmp(got, msg, 100) == 0);
 }
 
+static void test_sender_stops_after_a_block_and_waits(void) {
+    /* A hand-made receiver: it grants 3 frames per flow control. The sender must send
+     * exactly 3 consecutive frames, then wait, however long we poll. */
+    isotp_t a;
+    uint8_t buf[16];
+    uint8_t msg[50];
+    isotp_cfg_t c = cfg_for(0x10, 0x20, 8);
+    c.timeout_ms = 1000;
+    REQUIRE(isotp_init(&a, &c, buf, sizeof(buf)) == CL_OK);
+    make_msg(msg, 50, 1);
+    REQUIRE(isotp_send(&a, msg, 50, 0) == CL_OK);
+    can_frame_t f;
+    REQUIRE(isotp_poll(&a, 0, &f) == CL_OK); /* first frame */
+    can_frame_t fc;
+    memset(&fc, 0, sizeof(fc));
+    fc.id = 0x20;
+    fc.len = 3;
+    fc.data[0] = 0x30;
+    fc.data[1] = 3; /* block size */
+    fc.data[2] = 0;
+    uint8_t expect_sn = 1;
+    /* 50 bytes = 6 in the first frame + 44 in 7 consecutive frames: blocks of 3, 3, 1 */
+    static const unsigned blocks[3] = {3, 3, 1};
+    for (unsigned b = 0; b < 3; b++) {
+        CHECK(isotp_tx_state(&a) == ISOTP_TX_WAIT_FC);
+        for (uint32_t t = 1; t < 50; t++) {
+            CHECK(isotp_poll(&a, t, &f) == CL_AGAIN); /* nothing is sent while we wait */
+        }
+        REQUIRE(isotp_on_frame(&a, &fc, 50) == CL_OK);
+        for (unsigned i = 0; i < blocks[b]; i++) {
+            REQUIRE(isotp_poll(&a, 50, &f) == CL_OK);
+            CHECK(f.data[0] == (uint8_t)(0x20U | (expect_sn & 0xFU)));
+            expect_sn++;
+        }
+        if (b < 2) {
+            CHECK(isotp_poll(&a, 50, &f) == CL_AGAIN);
+        }
+    }
+    CHECK(isotp_tx_state(&a) == ISOTP_TX_IDLE && isotp_tx_result(&a) == CL_OK);
+    CHECK(expect_sn == 8);
+    /* and if the next flow control never comes, the sender gives up */
+    REQUIRE(isotp_send(&a, msg, 50, 100) == CL_OK);
+    REQUIRE(isotp_poll(&a, 100, &f) == CL_OK);
+    REQUIRE(isotp_on_frame(&a, &fc, 100) == CL_OK);
+    for (int i = 0; i < 3; i++) {
+        REQUIRE(isotp_poll(&a, 100, &f) == CL_OK);
+    }
+    CHECK(isotp_poll(&a, 1200, &f) == CL_AGAIN);
+    CHECK(isotp_tx_state(&a) == ISOTP_TX_IDLE && isotp_tx_result(&a) == CL_ERR_TIMEOUT);
+}
+
 static void test_stmin_decoding(void) {
     /* Feed a sender hand-made flow control frames and look at the gaps. */
     static const struct {
@@ -568,6 +619,7 @@ void run_isotp_tests(void) {
     RUN(test_multi_frame_lengths);
     RUN(test_frame_layout_and_sequence_wrap);
     RUN(test_block_size_and_stmin);
+    RUN(test_sender_stops_after_a_block_and_waits);
     RUN(test_stmin_decoding);
     RUN(test_fd_transfers);
     RUN(test_flow_control_wait);

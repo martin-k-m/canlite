@@ -1,0 +1,83 @@
+#!/bin/sh
+# Mutation check: do the tests notice when the code is wrong?
+#
+# For each entry in MUTANTS, this copies the repo to a scratch folder, makes one
+# small deliberate bug in one file, and runs `make test` (and the fuzz replay, and
+# the vcan interop demo for ISO-TP bugs), and reports every check that fails. A
+# mutant is "caught" if at least one does. A mutant that nothing catches is a hole in the tests.
+#
+# These are bugs I chose by hand, not a random sample, so "all caught" shows the
+# tests are sensitive to these particular mistakes and nothing more.
+#
+# Usage: tools/mutation-check.sh [name ...]      (default: all)
+# Needs: make, a C compiler, python3. The vcan part needs Linux with the vcan module.
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/canlite-mutants.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+
+# name|file|text to find (exactly once)|replacement
+MUTANTS='
+skip-crc-compare|src/can.c|if (got_crc != want_crc) {|if (got_crc != want_crc && 0) {
+stuff-after-six|src/can.c|if (e->run == 5U) {|if (e->run == 6U) {
+dlc-table-typo|src/can.c|20, 24, 32, 48, 64}|20, 24, 32, 48, 63}
+delimiter-unchecked|src/can.c|if (tail[0] != 1U || tail[2] != 1U) {|if (tail[0] != 1U) {
+crc17-poly-typo|src/can.c|#define CRC17_POLY 0x1685BU|#define CRC17_POLY 0x1685AU
+fd-crc-width-boundary|src/can.c|(f.len <= 16U) ? 17U : 21U);|(f.len < 16U) ? 17U : 21U);
+stuff-bit-after-crc-ignored|src/can.c|TRY(dec_skip_stuff(&d)); /* a stuff bit may follow the last CRC bit */|(void)0;
+bus-tec-step-wrong|src/can_bus.c|n->tec = (uint16_t)(n->tec + 8U);|n->tec = (uint16_t)(n->tec + 7U);
+bus-arbitration-never-lost|src/can_bus.c|if (b == 1U && wire == 0U) {|if (b == 1U && wire == 0U && t > 100U) {
+isotp-sequence-number-wrong|src/isotp.c|it->tx_sn = (uint8_t)((it->tx_sn + 1U) & 0x0FU);|it->tx_sn = (uint8_t)((it->tx_sn + 1U) \& 0x07U);
+isotp-block-size-ignored|src/isotp.c|if (it->tx_bs != 0U) {|if (it->tx_bs != 0U \&\& 0) {
+isotp-stmin-ignored|src/isotp.c|it->tx_next_ms = now_ms + it->tx_stmin_ms;|it->tx_next_ms = now_ms;
+i2c-arbitration-ignored|src/i2c.c|master_finish(m, CL_ERR_ARB_LOST); /* I sent 1, the wire says 0 */|(void)0;
+i2c-ack-polarity|src/i2c.c|m->slave_acked = !sda;|m->slave_acked = sda;
+i2c-no-repeated-start-wait|src/i2c.c|if (sda \&\& scl \&\& !m->bus_busy) {|if (sda \&\& scl) {
+spi-slave-edges-swapped|src/spi.c|const bool leading = (sck != cpol_of(s->mode));|const bool leading = (sck == cpol_of(s->mode));
+flash-driver-skips-wel-check|drivers/spi_flash.c|if ((f->rx[1] \& FLASH_SR_WEL) == 0U) {|if (0) {
+temp-sign-bug|drivers/temp_sensor.c|if (raw >= 2048) {|if (raw > 2048) {
+'
+
+caught=0
+total=0
+missed=""
+printf '%s\n' "$MUTANTS" | while IFS='|' read -r name file find repl; do
+    [ -z "$name" ] && continue
+    if [ $# -gt 0 ]; then
+        wanted=0
+        for n in "$@"; do [ "$n" = "$name" ] && wanted=1; done
+        [ $wanted -eq 1 ] || continue
+    fi
+    rm -rf "$WORK/tree"
+    mkdir -p "$WORK/tree"
+    (cd "$ROOT" && tar --exclude=./build --exclude=./.git -cf - .) | (cd "$WORK/tree" && tar xf -)
+    # \& in the table above is a literal & (the shell would otherwise read it as part of the line)
+    find_t=$(printf '%s' "$find" | sed 's/\\&/\&/g')
+    repl_t=$(printf '%s' "$repl" | sed 's/\\&/\&/g')
+    if ! FIND="$find_t" REPL="$repl_t" python3 - "$WORK/tree/$file" <<'PY'
+import os, sys
+p = sys.argv[1]
+s = open(p).read()
+a, b = os.environ["FIND"], os.environ["REPL"]
+if s.count(a) != 1:
+    sys.stderr.write("  mutation text found %d times (want 1): %s\n" % (s.count(a), a))
+    sys.exit(1)
+open(p, "w").write(s.replace(a, b))
+PY
+    then
+        echo "MUTANT $name: could not be applied"
+        continue
+    fi
+    how=""
+    (cd "$WORK/tree" && make test >/dev/null 2>&1) || how="unit tests"
+    (cd "$WORK/tree" && make fuzz-replay >/dev/null 2>&1) || how="${how:+$how, }fuzz replay"
+    if [ "${name#isotp-}" != "$name" ]; then
+        out=$(cd "$WORK/tree" && tools/vcan_demo.sh "$WORK/vcan.log" 2>&1)
+        if echo "$out" | grep -q "SOME FAILED"; then how="${how:+$how, }vcan interop"; fi
+    fi
+    if [ -n "$how" ]; then
+        echo "MUTANT $name: caught by $how"
+    else
+        echo "MUTANT $name: NOT CAUGHT"
+    fi
+done
