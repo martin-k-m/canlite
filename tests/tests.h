@@ -3,5 +3,6 @@
 #define CANLITE_TESTS_H
 
 void run_can_tests(void);
+void run_can_bus_tests(void);
 
 #endif
