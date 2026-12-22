@@ -177,9 +177,9 @@ static void test_bit_flips_drive_node_to_bus_off(void) {
     for (unsigned i = 0; i < log.n; i++) {
         errors += (log.ev[i].kind == CAN_EV_ERROR) ? 1U : 0U;
         states += (log.ev[i].kind == CAN_EV_STATE) ? 1U : 0U;
-        busoff_ev += (log.ev[i].kind == CAN_EV_ERROR && (log.ev[i].err_class & CANB_ERR_BUSOFF) != 0)
-                         ? 1U
-                         : 0U;
+        busoff_ev +=
+            (log.ev[i].kind == CAN_EV_ERROR && (log.ev[i].err_class & CANB_ERR_BUSOFF) != 0) ? 1U
+                                                                                             : 0U;
     }
     CHECK(errors == 33 && busoff_ev == 1 && states == 2); /* 32 bit errors + 1 bus-off */
     /* A bus-off node refuses new frames and takes part in nothing. */
@@ -283,7 +283,8 @@ static void test_event_format_variants(void) {
     ev.frame = mk(0x123, 12, 1);
     ev.frame.flags = CAN_FLAG_FD | CAN_FLAG_BRS;
     CHECK(can_event_format(&ev, "can0", buf, sizeof(buf)) > 0);
-    CHECK(strcmp(buf, "(1.234567) can0 123##1" "0102030405060708090A0B0C") == 0);
+    CHECK(strcmp(buf, "(1.234567) can0 123##1"
+                      "0102030405060708090A0B0C") == 0);
     ev.kind = CAN_EV_STATE;
     ev.node = 2;
     ev.state = CAN_NODE_PASSIVE;

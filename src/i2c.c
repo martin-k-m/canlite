@@ -17,7 +17,6 @@ static uint8_t shift_in(uint8_t value, bool bit) {
     return (uint8_t)(((unsigned)value << 1U) | (bit ? 1U : 0U));
 }
 
-
 void i2c_master_init(i2c_master_t *m) {
     if (m == NULL) {
         return;

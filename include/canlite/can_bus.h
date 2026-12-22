@@ -36,10 +36,10 @@ typedef enum { CAN_EV_FRAME = 0, CAN_EV_ERROR = 1, CAN_EV_STATE = 2 } can_event_
 
 typedef struct {
     can_event_kind_t kind;
-    uint64_t t_ns;         /* bus time at the end of the event */
-    int node;              /* sender for CAN_EV_FRAME, affected node otherwise */
-    can_frame_t frame;     /* CAN_EV_FRAME only */
-    uint32_t err_class;    /* CAN_EV_ERROR only: CANB_ERR_* bits */
+    uint64_t t_ns;          /* bus time at the end of the event */
+    int node;               /* sender for CAN_EV_FRAME, affected node otherwise */
+    can_frame_t frame;      /* CAN_EV_FRAME only */
+    uint32_t err_class;     /* CAN_EV_ERROR only: CANB_ERR_* bits */
     can_node_state_t state; /* CAN_EV_STATE only: the new state */
 } can_event_t;
 

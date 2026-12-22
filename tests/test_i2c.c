@@ -309,7 +309,7 @@ static void test_arbitration_lowest_address_wins(void) {
     REQUIRE(i2c_master_submit(&r.m1, &t1) == CL_OK);
     REQUIRE(i2c_master_submit(&r.m2, &t2) == CL_OK);
     CHECK(i2c_bus_run_until_idle(&r.bus, 6000));
-    CHECK(i2c_master_result(&r.m1) == CL_OK);          /* 0x48 = 1001000 wins */
+    CHECK(i2c_master_result(&r.m1) == CL_OK);           /* 0x48 = 1001000 wins */
     CHECK(i2c_master_result(&r.m2) == CL_ERR_ARB_LOST); /* 0x50 = 1010000 sent a 1 into a 0 */
     CHECK(r.d1.regs[0] == 0x01);
     CHECK(r.d2.regs[0] == 0xB0); /* the loser wrote nothing */

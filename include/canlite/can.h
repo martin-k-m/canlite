@@ -36,9 +36,9 @@
 #define CAN_FLAG_ESI 0x10U /* error state indicator (FD only) */
 
 typedef struct {
-    uint32_t id;       /* 11 or 29 bits, see CAN_FLAG_EXT */
-    uint8_t flags;     /* CAN_FLAG_* */
-    uint8_t len;       /* data bytes (for a classic remote frame: the requested length) */
+    uint32_t id;   /* 11 or 29 bits, see CAN_FLAG_EXT */
+    uint8_t flags; /* CAN_FLAG_* */
+    uint8_t len;   /* data bytes (for a classic remote frame: the requested length) */
     uint8_t data[CAN_MAX_DATA_FD];
 } can_frame_t;
 

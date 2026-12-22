@@ -63,8 +63,8 @@ static void finish_frame(const isotp_cfg_t *c, can_frame_t *out, size_t used) {
 static void start_frame(const isotp_cfg_t *c, can_frame_t *out) {
     memset(out, 0, sizeof(*out));
     out->id = c->tx_id;
-    out->flags = (uint8_t)((c->extended_ids ? CAN_FLAG_EXT : 0U) |
-                           ((c->frame_len > 8U) ? CAN_FLAG_FD : 0U));
+    out->flags =
+        (uint8_t)((c->extended_ids ? CAN_FLAG_EXT : 0U) | ((c->frame_len > 8U) ? CAN_FLAG_FD : 0U));
 }
 
 /* ----------------------------------------------------------------- setup */
@@ -201,7 +201,8 @@ static void on_first_frame(isotp_t *it, const can_frame_t *f, uint32_t now_ms) {
     const size_t total = ((size_t)(f->data[0] & 0x0FU) << 8U) | f->data[1];
     const size_t first = (size_t)f->len - 2U;
     if (total == 0U || total <= first) {
-        it->rx_ignored++; /* 0 means the 32-bit escape, which is not supported; and a message this short would be an SF */
+        it->rx_ignored++; /* 0 means the 32-bit escape, which is not supported; and a message this
+                             short would be an SF */
         return;
     }
     if (it->rx_state == ISOTP_RX_READY || total > it->rx_cap) {

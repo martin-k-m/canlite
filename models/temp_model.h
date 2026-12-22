@@ -29,8 +29,8 @@
 #define TEMP_CFG_RESET 0x60A0U
 
 typedef struct {
-    int32_t true_milli_c;   /* what the "world" temperature is, set by the test */
-    uint16_t temp_reg;      /* value in the temperature register */
+    int32_t true_milli_c; /* what the "world" temperature is, set by the test */
+    uint16_t temp_reg;    /* value in the temperature register */
     uint16_t config;
     uint16_t tlow;
     uint16_t thigh;
@@ -40,8 +40,8 @@ typedef struct {
     uint8_t conv_polls;     /* config reads left before a one-shot conversion is done */
     uint8_t conv_polls_set; /* how many config reads a one-shot takes (default 2) */
     bool converting;
-    bool lock_config;       /* fault injection: config writes are acknowledged but ignored */
-    uint32_t reads;         /* statistics, for tests */
+    bool lock_config; /* fault injection: config writes are acknowledged but ignored */
+    uint32_t reads;   /* statistics, for tests */
     uint32_t writes;
 } temp_model_t;
 

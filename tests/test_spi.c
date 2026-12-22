@@ -47,8 +47,8 @@ static void test_all_four_modes_roundtrip(void) {
         const uint8_t tx[4] = {0xA5, 0x3C, 0x00, 0xFF};
         uint8_t rx[4] = {0};
         CHECK(spi_bus_transfer(&bus, cs, tx, rx, 4) == CL_OK);
-        CHECK(memcmp(e.got, tx, 4) == 0);                 /* slave heard the master */
-        CHECK(rx[0] == 0x11);                              /* master heard the slave's first byte */
+        CHECK(memcmp(e.got, tx, 4) == 0); /* slave heard the master */
+        CHECK(rx[0] == 0x11);             /* master heard the slave's first byte */
         CHECK(rx[1] == (uint8_t)~0xA5 && rx[2] == (uint8_t)~0x3C && rx[3] == (uint8_t)~0x00);
         CHECK(e.selects == 1 && e.deselects == 1);
         CHECK(bus.sck == (mode >= 2)); /* SCK idles at CPOL */

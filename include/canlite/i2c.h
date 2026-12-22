@@ -54,14 +54,14 @@ typedef struct {
 } i2c_slave_ops_t;
 
 typedef enum {
-    I2C_S_IDLE = 0,   /* waiting for START */
-    I2C_S_ADDR,       /* receiving the address byte */
-    I2C_S_ADDR_ACK,   /* the ACK bit of our address is on the wire */
-    I2C_S_RX,         /* receiving a byte from the master */
-    I2C_S_RX_ACK,     /* our ACK bit for a received byte is on the wire */
-    I2C_S_TX,         /* sending a byte to the master */
-    I2C_S_TX_ACK,     /* the master's ACK bit for our byte */
-    I2C_S_IGNORE      /* not for us, or the master NACKed: wait for STOP or START */
+    I2C_S_IDLE = 0, /* waiting for START */
+    I2C_S_ADDR,     /* receiving the address byte */
+    I2C_S_ADDR_ACK, /* the ACK bit of our address is on the wire */
+    I2C_S_RX,       /* receiving a byte from the master */
+    I2C_S_RX_ACK,   /* our ACK bit for a received byte is on the wire */
+    I2C_S_TX,       /* sending a byte to the master */
+    I2C_S_TX_ACK,   /* the master's ACK bit for our byte */
+    I2C_S_IGNORE    /* not for us, or the master NACKed: wait for STOP or START */
 } i2c_slave_state_t;
 
 typedef struct {
@@ -88,18 +88,18 @@ typedef struct {
 
 typedef enum {
     I2C_M_IDLE = 0,
-    I2C_M_WAIT_BUS,       /* waiting for SDA and SCL to be high */
-    I2C_M_START_SDA,      /* pulling SDA low: START */
-    I2C_M_START_SCL,      /* pulling SCL low */
-    I2C_M_RSTART_SDA,     /* repeated START: release SDA */
-    I2C_M_RSTART_SCL,     /* release SCL and wait until it is high */
-    I2C_M_BIT_SETUP,      /* SCL low: put the bit on SDA */
-    I2C_M_BIT_RISE,       /* release SCL */
-    I2C_M_BIT_HIGH,       /* wait for SCL high, then read SDA */
-    I2C_M_BIT_FALL,       /* pull SCL low */
-    I2C_M_STOP_SDA,       /* SCL low: pull SDA low */
-    I2C_M_STOP_SCL,       /* release SCL and wait until it is high */
-    I2C_M_STOP_DONE       /* release SDA while SCL is high: STOP */
+    I2C_M_WAIT_BUS,   /* waiting for SDA and SCL to be high */
+    I2C_M_START_SDA,  /* pulling SDA low: START */
+    I2C_M_START_SCL,  /* pulling SCL low */
+    I2C_M_RSTART_SDA, /* repeated START: release SDA */
+    I2C_M_RSTART_SCL, /* release SCL and wait until it is high */
+    I2C_M_BIT_SETUP,  /* SCL low: put the bit on SDA */
+    I2C_M_BIT_RISE,   /* release SCL */
+    I2C_M_BIT_HIGH,   /* wait for SCL high, then read SDA */
+    I2C_M_BIT_FALL,   /* pull SCL low */
+    I2C_M_STOP_SDA,   /* SCL low: pull SDA low */
+    I2C_M_STOP_SCL,   /* release SCL and wait until it is high */
+    I2C_M_STOP_DONE   /* release SDA while SCL is high: STOP */
 } i2c_master_state_t;
 
 typedef struct {
@@ -108,15 +108,15 @@ typedef struct {
     i2c_master_state_t state;
     i2c_txn_t txn;
     /* what the transaction is doing now */
-    bool in_read_phase;   /* false: address-write and write bytes; true: address-read and reads */
+    bool in_read_phase; /* false: address-write and write bytes; true: address-read and reads */
     bool sending_addr;
-    bool sending;         /* true: we drive the 8 data bits; false: we read them */
-    size_t index;         /* byte index inside the current phase */
-    uint8_t cur_byte;     /* byte being sent or collected */
-    uint8_t bit;          /* 0..7 data bits, 8 = the ACK bit */
-    bool ack_to_send;     /* for read bytes: true = ACK (more to come), false = NACK */
-    bool slave_acked;     /* for bytes we send: did the slave pull the ACK bit low */
-    cl_status_t pending;  /* result to report after the STOP (OK, NACK, ...) */
+    bool sending;        /* true: we drive the 8 data bits; false: we read them */
+    size_t index;        /* byte index inside the current phase */
+    uint8_t cur_byte;    /* byte being sent or collected */
+    uint8_t bit;         /* 0..7 data bits, 8 = the ACK bit */
+    bool ack_to_send;    /* for read bytes: true = ACK (more to come), false = NACK */
+    bool slave_acked;    /* for bytes we send: did the slave pull the ACK bit low */
+    cl_status_t pending; /* result to report after the STOP (OK, NACK, ...) */
     size_t written;
     size_t read_done;
     uint32_t waited;

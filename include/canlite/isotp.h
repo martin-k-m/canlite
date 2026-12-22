@@ -29,22 +29,22 @@
 #define ISOTP_MAX_MESSAGE 4095U
 
 typedef struct {
-    uint32_t tx_id;       /* CAN id of the frames this endpoint sends */
-    uint32_t rx_id;       /* CAN id of the frames this endpoint accepts */
-    bool extended_ids;    /* both ids are 29 bit */
-    uint8_t frame_len;    /* 8 for classic CAN, or 12, 16, 20, 24, 32, 48, 64 for FD */
-    uint8_t block_size;   /* BS we tell the sender to use, 0 = send everything */
-    uint8_t stmin;        /* STmin byte we tell the sender to use: 0..0x7F ms */
-    uint8_t pad_byte;     /* fills unused bytes, often 0xCC or 0xAA */
-    uint32_t timeout_ms;  /* N_Bs and N_Cr: how long to wait for FC or CF. 0 = 1000 */
-    uint8_t max_wait;     /* how many FC.WAIT frames we accept in a row. 0 = 10 */
+    uint32_t tx_id;      /* CAN id of the frames this endpoint sends */
+    uint32_t rx_id;      /* CAN id of the frames this endpoint accepts */
+    bool extended_ids;   /* both ids are 29 bit */
+    uint8_t frame_len;   /* 8 for classic CAN, or 12, 16, 20, 24, 32, 48, 64 for FD */
+    uint8_t block_size;  /* BS we tell the sender to use, 0 = send everything */
+    uint8_t stmin;       /* STmin byte we tell the sender to use: 0..0x7F ms */
+    uint8_t pad_byte;    /* fills unused bytes, often 0xCC or 0xAA */
+    uint32_t timeout_ms; /* N_Bs and N_Cr: how long to wait for FC or CF. 0 = 1000 */
+    uint8_t max_wait;    /* how many FC.WAIT frames we accept in a row. 0 = 10 */
 } isotp_cfg_t;
 
 typedef enum {
-    ISOTP_TX_IDLE = 0,    /* nothing in progress (see isotp_tx_result for the last outcome) */
-    ISOTP_TX_SEND_FIRST,  /* the SF or FF is ready to go out */
-    ISOTP_TX_WAIT_FC,     /* waiting for the receiver's flow control */
-    ISOTP_TX_SEND_CF      /* sending consecutive frames, honouring STmin and block size */
+    ISOTP_TX_IDLE = 0,   /* nothing in progress (see isotp_tx_result for the last outcome) */
+    ISOTP_TX_SEND_FIRST, /* the SF or FF is ready to go out */
+    ISOTP_TX_WAIT_FC,    /* waiting for the receiver's flow control */
+    ISOTP_TX_SEND_CF     /* sending consecutive frames, honouring STmin and block size */
 } isotp_tx_state_t;
 
 typedef enum {

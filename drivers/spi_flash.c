@@ -66,7 +66,8 @@ cl_status_t flash_drv_read(flash_drv_t *f, uint32_t addr, uint8_t *buf, size_t l
     }
     size_t done = 0U;
     while (done < len) {
-        const size_t n = ((len - done) < FLASH_DRV_READ_CHUNK) ? (len - done) : FLASH_DRV_READ_CHUNK;
+        const size_t n =
+            ((len - done) < FLASH_DRV_READ_CHUNK) ? (len - done) : FLASH_DRV_READ_CHUNK;
         f->tx[0] = FLASH_CMD_READ;
         put_addr(&f->tx[1], addr + (uint32_t)done);
         memset(&f->tx[4], 0xFF, n);
@@ -80,7 +81,8 @@ cl_status_t flash_drv_read(flash_drv_t *f, uint32_t addr, uint8_t *buf, size_t l
     return CL_OK;
 }
 
-cl_status_t flash_drv_start_program(flash_drv_t *f, uint32_t addr, const uint8_t *data, size_t len) {
+cl_status_t flash_drv_start_program(flash_drv_t *f, uint32_t addr, const uint8_t *data,
+                                    size_t len) {
     if (f == NULL || data == NULL) {
         return CL_ERR_ARG;
     }

@@ -39,7 +39,7 @@ typedef struct {
     i2c_hal_t hal;
     uint8_t addr7;
     ts_state_t state;
-    bool in_flight;  /* a transaction was submitted and has not been collected yet */
+    bool in_flight; /* a transaction was submitted and has not been collected yet */
     uint8_t retries;
     cl_status_t last_error;
     uint8_t wbuf[3];

@@ -184,7 +184,7 @@ static void test_known_layout_base_frame(void) {
     can_bits_t w;
     REQUIRE(can_encode_bits(&f, false, &w) == CL_OK);
     static const uint8_t head[] = {0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, /* SOF + id 0x555 */
-                                   0, 0, 0};                            /* RTR IDE r0 */
+                                   0, 0, 0};                           /* RTR IDE r0 */
     CHECK(memcmp(w.bits, head, sizeof(head)) == 0);
     /* DLC 0000 follows r0=0: that makes 0,0,0,0,0,0,... five zeros after RTR IDE r0 D3: a stuff
      * bit (1) must appear after the 5th equal bit. */

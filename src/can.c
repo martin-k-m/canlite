@@ -106,7 +106,7 @@ cl_status_t can_frame_validate(const can_frame_t *f) {
     const bool fd = (f->flags & CAN_FLAG_FD) != 0U;
     const bool rtr = (f->flags & CAN_FLAG_RTR) != 0U;
     if ((f->flags & (uint8_t)~(CAN_FLAG_EXT | CAN_FLAG_RTR | CAN_FLAG_FD | CAN_FLAG_BRS |
-                              CAN_FLAG_ESI)) != 0U) {
+                               CAN_FLAG_ESI)) != 0U) {
         return CL_ERR_RANGE;
     }
     if (f->id > (ext ? CAN_ID_EXT_MASK : CAN_ID_STD_MASK)) {
@@ -218,17 +218,17 @@ cl_status_t can_encode_bits(const can_frame_t *f, bool ack, can_bits_t *out) {
 
     enc_bit(&e, 0U); /* SOF */
     if (ext) {
-        enc_field(&e, f->id >> 18U, 11U); /* ID A */
-        enc_bit(&e, 1U);                  /* SRR */
-        enc_bit(&e, 1U);                  /* IDE */
+        enc_field(&e, f->id >> 18U, 11U);     /* ID A */
+        enc_bit(&e, 1U);                      /* SRR */
+        enc_bit(&e, 1U);                      /* IDE */
         enc_field(&e, f->id & 0x3FFFFU, 18U); /* ID B */
-        enc_bit(&e, rtr ? 1U : 0U);       /* RTR (RRS in FD) */
+        enc_bit(&e, rtr ? 1U : 0U);           /* RTR (RRS in FD) */
         out->arb_end = out->n;
     } else {
         enc_field(&e, f->id, 11U);
         enc_bit(&e, rtr ? 1U : 0U); /* RTR (RRS in FD) */
         out->arb_end = out->n;
-        enc_bit(&e, 0U);            /* IDE */
+        enc_bit(&e, 0U); /* IDE */
     }
     if (fd) {
         enc_bit(&e, 1U); /* FDF (takes the place of r0, or r1 in an extended frame) */
@@ -250,10 +250,10 @@ cl_status_t can_encode_bits(const can_frame_t *f, bool ack, can_bits_t *out) {
     const unsigned width = !fd ? 15U : ((f->len <= 16U) ? 17U : 21U);
     const uint32_t crc = can_crc(e.raw, e.nraw, width);
     enc_field(&e, crc, width);
-    e.stuffing = false; /* the tail is never stuffed */
-    enc_bit(&e, 1U);                 /* CRC delimiter */
-    enc_bit(&e, ack ? 0U : 1U);      /* ACK slot */
-    enc_bit(&e, 1U);                 /* ACK delimiter */
+    e.stuffing = false;         /* the tail is never stuffed */
+    enc_bit(&e, 1U);            /* CRC delimiter */
+    enc_bit(&e, ack ? 0U : 1U); /* ACK slot */
+    enc_bit(&e, 1U);            /* ACK delimiter */
     for (unsigned i = 0; i < 7U; i++) {
         enc_bit(&e, 1U); /* end of frame */
     }

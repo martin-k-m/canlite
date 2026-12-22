@@ -49,7 +49,8 @@ static void test_ts_decode(void) {
     CHECK(ts_decode(0x00, 0x10, &v) == CL_OK && v == 62); /* one step = 62.5 mC, truncated */
     CHECK(ts_decode(0x7F, 0xF0, &v) == CL_OK && v == 127937);
     CHECK(ts_decode(0x80, 0x00, &v) == CL_OK && v == -128000);
-    CHECK(ts_decode(0xFF, 0xF0, &v) == CL_OK && v == -62); /* -1 step = -62.5 mC, truncated toward zero */
+    CHECK(ts_decode(0xFF, 0xF0, &v) == CL_OK &&
+          v == -62); /* -1 step = -62.5 mC, truncated toward zero */
     CHECK(ts_decode(0x19, 0x01, &v) == CL_ERR_DEVICE);
     CHECK(ts_decode(0x19, 0x00, NULL) == CL_ERR_ARG);
 }
@@ -224,7 +225,7 @@ static void test_temp_model_one_shot(void) {
     CHECK((rd[0] & 0x80) == 0); /* OS reads 0 while converting */
     REQUIRE(i2c_master_submit(&r.master, &rt) == CL_OK);
     CHECK(i2c_bus_run_until_idle(&r.bus, 5000));
-    CHECK((rd[0] & 0x80) != 0); /* now done */
+    CHECK((rd[0] & 0x80) != 0);        /* now done */
     CHECK(r.model.temp_reg == 0x3200); /* 50 C */
     /* writing an unknown pointer is NACKed */
     const uint8_t bad[] = {0x07};
@@ -415,7 +416,8 @@ static void test_flash_write_protected_and_timeouts(void) {
 
     fl_rig_init(&r, SPI_MODE0);
     REQUIRE(flash_drv_init(&r.drv, &r.hal) == CL_OK);
-    r.model.program_polls = 250; /* a chip that stays busy longer than the driver is willing to wait */
+    r.model.program_polls =
+        250; /* a chip that stays busy longer than the driver is willing to wait */
     REQUIRE(flash_drv_start_program(&r.drv, 0, d, 1) == CL_OK);
     CHECK(fl_run(&r.drv, 400) == CL_ERR_TIMEOUT);
 }

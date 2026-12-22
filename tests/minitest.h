@@ -19,7 +19,7 @@ extern int mt_failures;
         mt_checks++;                                                                               \
         if (!(cond)) {                                                                             \
             mt_failures++;                                                                         \
-            printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                                \
+            printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                               \
         }                                                                                          \
     } while (0)
 
