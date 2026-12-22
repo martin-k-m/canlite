@@ -359,3 +359,87 @@ TEST_CASE("format_time") {
     CHECK(format_time(Timestamp(1'234'567)) == "1.234567");
     CHECK(format_time(Timestamp(5)) == "0.000005");
 }
+
+// ---- added after the first coverage run (scripts/coverage.sh), which showed these paths unused
+// ----
+
+TEST_CASE("bad ids, windows and periods inside option values are usage errors") {
+    for (const auto &args : std::vector<std::vector<std::string_view>>{
+             {"check", "--rate", "zz:5/10ms", "-"},
+             {"check", "--rate", "0x100:5/bogus", "-"},
+             {"check", "--period", "zz:10ms", "-"},
+             {"check", "--period", "0x100:soon", "-"},
+             {"check", "--storm", "5/bogus", "-"},
+         }) {
+        const Outcome o = run(args);
+        CHECK(o.code == kExitUsage);
+        CHECK_FALSE(o.err.empty());
+    }
+}
+
+TEST_CASE("--fail-on error and --format text are accepted") {
+    const std::string one_frame = "(0.1) can0 123#01\n";
+    CHECK(run({"check", "--fail-on", "error", "-"}, one_frame).code == kExitOk);
+    const Outcome text = run({"check", "--format", "json", "--format", "text", "-"}, one_frame);
+    CHECK(text.code == kExitOk);
+    CHECK(text.out.find("tracelite check") != std::string::npos); // the last --format wins: text
+}
+
+TEST_CASE("a path that cannot be read as a file is reported, not ignored") {
+    const std::string dir = std::filesystem::temp_directory_path().string();
+    const Outcome o = run({"check", dir});
+    CHECK(o.code == kExitUsage);
+    CHECK_FALSE(o.err.empty());
+}
+
+TEST_CASE("dump shows every kind of I2C event and the CAN-FD flags") {
+    const Outcome i2c = run({"dump", data("canlite-i2c-sensor.trace")});
+    CHECK(i2c.code == kExitOk);
+    CHECK(i2c.out.find("I2C START") != std::string::npos);
+    CHECK(i2c.out.find("I2C RSTART") != std::string::npos);
+    CHECK(i2c.out.find("I2C STOP") != std::string::npos);
+    CHECK(i2c.out.find("I2C ADDR 0x48 W ACK") != std::string::npos);
+    CHECK(i2c.out.find("I2C DATA 0x01 ACK") != std::string::npos);
+    const Outcome fd = run({"dump", "-"}, "(0.5) can0 123##3AABB\n");
+    CHECK(fd.out.find("FD+BRS+ESI") != std::string::npos);
+}
+
+TEST_CASE("many lines that are not understood: the list is cut and the rest is counted") {
+    std::string junk;
+    for (std::size_t i = 0; i < ParseSummary::kMaxStoredErrors + 20; ++i) {
+        junk += "garbage\n";
+    }
+    const Outcome o = run({"check", "-"}, junk);
+    CHECK(o.code == kExitFindings);
+    CHECK(o.out.find("more lines not understood") != std::string::npos);
+}
+
+TEST_CASE("stats for an id seen once says so") {
+    const Outcome o = run({"stats", "-"}, "(0.1) can0 123#01\n");
+    CHECK(o.out.find("(single frame)") != std::string::npos);
+}
+
+TEST_CASE("json_escape covers carriage return and low control characters") {
+    CHECK(json_escape("a\rb\x1f") == "a\\rb\\u001f");
+}
+
+TEST_CASE("the parser names the reason for ids and FD frames it refuses") {
+    const Outcome big = run({"dump", "-"}, "(0.1) can0 40000000#01\n");
+    CHECK((big.out + big.err).find("29-bit id above 0x1FFFFFFF") != std::string::npos);
+    const Outcome fd = run({"dump", "-"}, "(0.1) can0 123##\n");
+    CHECK((fd.out + fd.err).find("flag digit") != std::string::npos);
+}
+
+TEST_CASE("to_string of every enum value, and of a value that is not one") {
+    CHECK(to_string(I2cKind::Start) == "START");
+    CHECK(to_string(I2cKind::RepeatedStart) == "RSTART");
+    CHECK(to_string(I2cKind::Address) == "ADDR");
+    CHECK(to_string(I2cKind::Data) == "DATA");
+    CHECK(to_string(I2cKind::Stop) == "STOP");
+    CHECK(to_string(static_cast<I2cKind>(99)) == "unknown");
+    CHECK(to_string(NodeState::ErrorActive) == "error-active");
+    CHECK(to_string(NodeState::ErrorPassive) == "error-passive");
+    CHECK(to_string(NodeState::BusOff) == "bus-off");
+    CHECK(to_string(static_cast<NodeState>(99)) == "unknown");
+    CHECK(to_string(static_cast<Severity>(99)) == "unknown");
+}

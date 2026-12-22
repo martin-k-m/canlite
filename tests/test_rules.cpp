@@ -513,3 +513,111 @@ TEST_CASE("stats: I2C addresses") {
     CHECK(addr.at(0x48).bytes_written == 8);
     CHECK(addr.at(0x48).bytes_read == 10);
 }
+
+TEST_CASE("Config::validate refuses zero windows (added after the first coverage run)") {
+    Config rate;
+    rate.rates.push_back(RateLimit{0x100, 5, std::chrono::microseconds(0)});
+    CHECK(rate.validate().find("window") != std::string::npos);
+    Config storm;
+    storm.storm_window = std::chrono::microseconds(0);
+    CHECK(storm.validate().find("window") != std::string::npos);
+}
+
+// ---- boundaries, added after the first mutation run (scripts/mutation.py) showed that ----
+// ---- changing these comparisons and constants did not make any test fail            ----
+
+namespace {
+
+std::string at(std::int64_t t_us, const char *rest) {
+    return std::format("({}.{:06}) {}\n", t_us / 1'000'000, t_us % 1'000'000, rest);
+}
+
+// A 10 ms id 0x100 that the duplicate-id rule has learned: frames 0 to 110 ms.
+std::string learned_100() {
+    return periodic(0x100, 0, 10'000, 12);
+}
+
+} // namespace
+
+TEST_CASE("period: silence is judged against period plus tolerance, not more") {
+    Config c;
+    c.periods.push_back({0x100, 10ms, 20}); // 12 ms is the limit
+    // id 0x100 last seen at 0; the log ends at 12 ms (not over) or 13 ms (over)
+    const std::string at12 = at(0, "can0 100#01") + at(12'000, "can0 200#01");
+    const std::string at13 = at(0, "can0 100#01") + at(13'000, "can0 200#01");
+    CHECK(count_findings(run_rules(at12, c).findings(), Severity::Warning, "can-period",
+                         "stopped") == 0);
+    CHECK(count_findings(run_rules(at13, c).findings(), Severity::Warning, "can-period",
+                         "stopped") == 1);
+}
+
+TEST_CASE("error storm: exactly the configured count, exactly the window") {
+    Config c;
+    c.storm_count = 5;
+    c.storm_window = 2ms;
+    const char *err = "can0 20000088#0000000000000000";
+    std::string exact; // 5 errors, first to last exactly 2 ms: a storm
+    std::string over;  // 5 errors, first to last 2.001 ms: not a storm
+    std::string four;  // only 4 errors, very close together: not a storm
+    for (int i = 0; i < 5; ++i) {
+        exact += at(1000 + i * 500, err);
+        over += at(1000 + i * 500 + (i == 4 ? 1 : 0), err);
+    }
+    for (int i = 0; i < 4; ++i) {
+        four += at(1000 + i * 10, err);
+    }
+    CHECK(count_findings(run_rules(exact, c).findings(), Severity::Error, "can-bus-off",
+                         "error storm") == 1);
+    CHECK(count_findings(run_rules(over, c).findings(), Severity::Error, "can-bus-off",
+                         "error storm") == 0);
+    CHECK(count_findings(run_rules(four, c).findings(), Severity::Error, "can-bus-off",
+                         "error storm") == 0);
+}
+
+TEST_CASE("duplicate id: an id with one very long gap or one very short gap is not periodic") {
+    // 7 gaps of 10 ms and one odd gap, then a frame of a different length. If the id were
+    // judged periodic the length change would be reported; it must not be.
+    for (const std::int64_t odd_gap : {25'000, 4'000}) { // above 2 x median, below half of it
+        std::string log = periodic(0x100, 0, 10'000, 8); // 0 to 70 ms: 7 gaps
+        const std::int64_t t8 = 70'000 + odd_gap;
+        log += at(t8, "can0 100#0102030405060708");
+        log += at(t8 + 10'000, "can0 100#0102"); // a different length
+        CHECK_MESSAGE(count_rule(run_rules(log).findings(), "can-duplicate-id") == 0,
+                      "odd gap " << odd_gap);
+    }
+}
+
+TEST_CASE("duplicate id: frames only a little early are not far too early") {
+    // learned at 10 ms, then an extra frame 4 ms after each regular one: the gaps are 4 and
+    // 6 ms, which is early but not below a quarter of the period
+    std::string log = learned_100();
+    for (int i = 0; i < 6; ++i) {
+        const std::int64_t t = 120'000 + i * 10'000;
+        log += at(t, "can0 100#0102030405060708");
+        log += at(t + 4000, "can0 100#0102030405060708");
+    }
+    CHECK(count_rule(run_rules(log).findings(), "can-duplicate-id") == 0);
+}
+
+TEST_CASE("duplicate id: one or two early frames are a burst, not two senders") {
+    std::string log = learned_100();
+    log += at(111'000, "can0 100#0102030405060708"); // early 1
+    log += periodic(0x100, 120'000, 10'000, 2);
+    log += at(131'000, "can0 100#0102030405060708"); // early 2
+    log += at(140'000, "can0 100#0102030405060708");
+    CHECK(count_findings(run_rules(log).findings(), Severity::Warning, "can-duplicate-id",
+                         "suspected") == 0);
+}
+
+TEST_CASE("i2c timing: a slow byte is judged only after 8 normal bytes have been seen") {
+    std::string log = "0.000010 i2c0 START\n0.000100 i2c0 ADDR 48 W ACK\n";
+    std::int64_t t = 100;
+    for (int i = 0; i < 5; ++i) { // only 5 normal bytes
+        t += 90;
+        log += std::format("0.{:06} i2c0 DATA {:02X} ACK\n", t, i);
+    }
+    t += 400;
+    log += std::format("0.{:06} i2c0 DATA FF ACK\n0.{:06} i2c0 STOP\n", t, t + 10);
+    CHECK(count_findings(run_rules(log).findings(), Severity::Info, "i2c-timing",
+                         "clock stretching suspected") == 0);
+}

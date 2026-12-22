@@ -331,3 +331,11 @@ TEST_CASE("read_all returns every byte, across chunk sizes") {
         CHECK(out == text);
     }
 }
+
+TEST_CASE(
+    "ids at the edge of the 11-bit and the 29-bit range (added after the first mutation run)") {
+    CHECK(tl::parse_line("(0.1) can0 7FF#01").has_value());
+    CHECK_FALSE(tl::parse_line("(0.1) can0 800#01").has_value());
+    CHECK_FALSE(tl::parse_line("(0.1) can0 FFF#01").has_value());
+    CHECK(tl::parse_line("(0.1) can0 1FFFFFFF#01").has_value());
+}
