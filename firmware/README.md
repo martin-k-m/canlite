@@ -40,7 +40,7 @@ Needs `arm-none-eabi-gcc` with newlib, `qemu-system-arm`, `gdb-multiarch`, `pyth
 sudo apt-get install gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm gdb-multiarch
 tools/fetch-freertos.sh    # FreeRTOS V11.3.3 from its official repository, checked by commit
 make rtos                  # build
-make rtos-run              # console on your terminal, Ctrl-C to stop
+make rtos-run              # console on your terminal, Ctrl-A then x to stop
 make rtos-test             # 13 tests in QEMU
 ```
 
@@ -57,8 +57,8 @@ make rtos-test             # 13 tests in QEMU
 | `selftest` | Checks that startup copied `.data` and cleared `.bss` |
 | `fault` | Writes to an empty address, to practise reading a hard fault |
 
-To change the temperature while it runs, add `-qmp` or use QEMU's monitor:
-`qom-set /machine/peripheral/sensor temperature 23500` (milli-degrees). `tools/qemu_test.py` does exactly this.
+To change the temperature while it runs, press Ctrl-A then c for QEMU's monitor, type
+`qom-set /machine/peripheral/sensor temperature 23500` (milli-degrees), and press Ctrl-A then c to go back.
 
 ## From reset to the first task
 

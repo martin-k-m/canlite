@@ -57,9 +57,10 @@ $(ELF): $(APP_OBJ) $(RTOS_OBJ) firmware/mps2_an385.ld
 size: $(ELF)
 	$(CROSS)size $(ELF)
 
-# Ctrl-C ends QEMU.
+# The console and QEMU's monitor share the terminal: Ctrl-A then c switches
+# between them, Ctrl-A then x ends QEMU.
 run: $(ELF)
-	$(QEMU) $(QEMU_FLAGS) -serial stdio
+	$(QEMU) $(QEMU_FLAGS) -serial mon:stdio
 
 test: $(ELF)
 	python3 tools/qemu_test.py --qemu "$(QEMU)" --elf $(ELF) --cross "$(CROSS)" --gdb "$(GDB)"
