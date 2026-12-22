@@ -2,6 +2,7 @@
 #ifndef CANLITE_TESTS_H
 #define CANLITE_TESTS_H
 
+void run_status_tests(void);
 void run_can_tests(void);
 void run_can_bus_tests(void);
 void run_isotp_tests(void);

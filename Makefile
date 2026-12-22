@@ -25,7 +25,8 @@ SAN_OBJ := $(patsubst %.c,$(BUILD)/san/%.o,$(LIB_SRC) $(TEST_SRC))
 ALL_C := $(LIB_SRC) $(TEST_SRC) $(wildcard examples/*.c) $(wildcard tools/*.c) $(wildcard fuzz/*.c)
 ALL_H := $(wildcard include/canlite/*.h) $(wildcard drivers/*.h) $(wildcard models/*.h) $(wildcard fuzz/*.h) tests/minitest.h
 
-.PHONY: all test test-plain lint nomalloc fuzz fuzz-replay examples all-checks clean format
+.PHONY: all test test-plain lint nomalloc fuzz fuzz-replay fuzz-merge examples all-checks clean \
+        format coverage vcan-demo mutation
 
 all: $(BUILD)/libcanlite.a
 
@@ -45,6 +46,26 @@ $(BUILD)/san/run_tests: $(SAN_OBJ)
 
 test: $(BUILD)/san/run_tests
 	$(BUILD)/san/run_tests
+
+# Line coverage of the library by the unit tests (gcc and gcov): one line per file.
+COV_OBJ := $(patsubst %.c,$(BUILD)/cov/%.o,$(LIB_SRC) $(TEST_SRC))
+
+$(BUILD)/cov/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(WARN) $(INC) -O0 -g --coverage -c $< -o $@
+
+$(BUILD)/cov/run_tests: $(COV_OBJ)
+	$(CC) --coverage $^ -o $@
+
+coverage: $(BUILD)/cov/run_tests
+	@$(BUILD)/cov/run_tests > /dev/null
+	@tools/coverage-summary.sh $(BUILD)/cov $(LIB_SRC)
+
+vcan-demo: $(BUILD)/vcan_demo
+	tools/vcan_demo.sh
+
+mutation:
+	tools/mutation-check.sh
 
 test-plain: $(BUILD)/libcanlite.a $(patsubst %.c,$(BUILD)/lib/%.o,$(TEST_SRC))
 	$(CC) $(patsubst %.c,$(BUILD)/lib/%.o,$(TEST_SRC)) $(BUILD)/libcanlite.a -o $(BUILD)/run_tests_plain

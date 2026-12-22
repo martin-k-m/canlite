@@ -8,6 +8,7 @@ int mt_checks;
 int mt_failures;
 
 int main(void) {
+    run_status_tests();
     run_can_tests();
     run_can_bus_tests();
     run_isotp_tests();

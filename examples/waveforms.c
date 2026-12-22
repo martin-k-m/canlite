@@ -3,10 +3,12 @@
  *
  *   waveforms spi   one byte (0xA5) in each of the four SPI modes
  *   waveforms i2c   one write transaction: START, address, one byte, STOP
+ *   waveforms can   one CAN frame cut into fields, stuff bits marked
  */
 #include <stdio.h>
 #include <string.h>
 
+#include "canlite/can.h"
 #include "canlite/i2c.h"
 #include "canlite/spi.h"
 
@@ -164,6 +166,63 @@ static void i2c_picture(void) {
         "      6..0 = address bits, W = write, A = ACK (slave pulls SDA low), 7..0 = data bits\n");
 }
 
+/* One classic CAN frame cut into its fields. Stuff bits (inserted by the sender
+ * after five equal bits) are shown in [brackets]. 0 = dominant, 1 = recessive. */
+static void can_picture(void) {
+    can_frame_t f;
+    memset(&f, 0, sizeof(f));
+    f.id = 0x123;
+    f.len = 2;
+    f.data[0] = 0x11;
+    f.data[1] = 0x22;
+    can_bits_t w;
+    if (can_encode_bits(&f, true, &w) != CL_OK) {
+        return;
+    }
+    static const struct {
+        const char *name;
+        unsigned width;
+        bool stuffed;
+    } fields[] = {
+        {"SOF", 1, true},    {"ID (0x123)", 11, true}, {"RTR", 1, true},     {"IDE", 1, true},
+        {"r0", 1, true},     {"DLC (2)", 4, true},     {"DATA 11", 8, true}, {"DATA 22", 8, true},
+        {"CRC15", 15, true}, {"CRCdel", 1, false},     {"ACK", 1, false},    {"ACKdel", 1, false},
+        {"EOF", 7, false},
+    };
+    (void)printf(
+        "CAN 2.0A frame, id 0x123, data 11 22, ACKed by a receiver (%zu bits on the wire):\n\n",
+        w.n);
+    size_t pos = 0U;
+    uint8_t last = 2U;
+    unsigned run = 0U;
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        char bits[80];
+        size_t len = 0U;
+        for (unsigned k = 0; k < fields[i].width; k++) {
+            if (fields[i].stuffed && run == 5U) { /* the next wire bit is a stuff bit */
+                len +=
+                    (size_t)snprintf(&bits[len], sizeof(bits) - len, "[%u]", (unsigned)w.bits[pos]);
+                last = w.bits[pos];
+                run = 1U;
+                pos++;
+            }
+            const uint8_t b = w.bits[pos];
+            len += (size_t)snprintf(&bits[len], sizeof(bits) - len, "%u", (unsigned)b);
+            run = (b == last) ? run + 1U : 1U;
+            last = b;
+            pos++;
+        }
+        if (fields[i].stuffed && i + 1U < sizeof(fields) / sizeof(fields[0]) &&
+            !fields[i + 1U].stuffed && run == 5U) { /* a stuff bit can follow the last CRC bit */
+            len += (size_t)snprintf(&bits[len], sizeof(bits) - len, "[%u]", (unsigned)w.bits[pos]);
+            pos++;
+        }
+        (void)printf("  %-11s %s\n", fields[i].name, bits);
+    }
+    (void)printf("\n  arbitration field ends after wire bit %zu; frame is %zu wire bits\n",
+                 w.arb_end, pos);
+}
+
 int main(int argc, char **argv) {
     const char *what = (argc > 1) ? argv[1] : "spi";
     if (strcmp(what, "spi") == 0) {
@@ -176,6 +235,10 @@ int main(int argc, char **argv) {
         i2c_picture();
         return 0;
     }
-    (void)fprintf(stderr, "usage: waveforms spi|i2c\n");
+    if (strcmp(what, "can") == 0) {
+        can_picture();
+        return 0;
+    }
+    (void)fprintf(stderr, "usage: waveforms spi|i2c|can\n");
     return 1;
 }

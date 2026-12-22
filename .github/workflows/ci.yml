@@ -1,0 +1,21 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y cppcheck clang clang-tidy clang-format iproute2
+      - name: Unit tests with sanitizers
+        run: make test
+      - name: No heap in the library
+        run: make nomalloc
+      - name: Fuzz corpus and seeded inputs
+        run: make fuzz-replay
+      - name: Lint
+        run: make lint
+      - name: vcan interop (skips itself if the runner has no vcan)
+        run: tools/vcan_demo.sh
