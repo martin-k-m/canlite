@@ -1,0 +1,20 @@
+# MADE UP rover frames for examples/rover.dbc. Not from a real robot.
+(0.000000) can0 18FF0100#0100
+(0.001000) can0 101#DC05C8054E082000
+(0.002000) can0 201#60180334A200
+(0.003000) can0 301#082F0000D32E0000
+# the rover climbs: current and battery sag
+(0.101000) can0 101#840366035C352000
+(0.102000) can0 201#4B000ED88000
+(0.103000) can0 301#C63400005A340000
+(0.201000) can0 101#B603A2035F30C000
+(0.202000) can0 201#4C2C0E427E00
+# an id the DBC does not describe
+(0.250000) can0 7DF#02010C0000000000
+# the rover backs up: negative speeds
+(0.301000) can0 101#A8FD80FD5E0DC000
+(0.302000) can0 201#5A3CFF107E00
+(0.303000) can0 301#06FFFFFFF6FEFFFF
+# a battery frame cut short: only 4 of its 6 bytes
+(0.402000) can0 201#5A3C00F0
+(0.500000) can0 18FF0100#0201
