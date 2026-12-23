@@ -289,7 +289,7 @@ cl_status_t can_bus_recover(can_bus_t *bus, int node) {
     if (!node_ok(bus, node)) {
         return CL_ERR_ARG;
     }
-    can_node_t *n = &bus->node[node];
+    const can_node_t *n = &bus->node[node];
     if (n->state != CAN_NODE_BUS_OFF) {
         return CL_ERR_STATE;
     }
