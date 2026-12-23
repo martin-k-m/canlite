@@ -1,4 +1,4 @@
-name: ci
+name: tracelite
 on:
   push:
     branches: [main]
@@ -10,6 +10,9 @@ permissions:
 jobs:
   build-test:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: tracelite
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +40,9 @@ jobs:
   # planted on purpose. The committed counts and figure must be what this run produces.
   dbc-compare:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: tracelite
     env:
       CXX: g++-14
     steps:

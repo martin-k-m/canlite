@@ -1,10 +1,17 @@
-# canlite
+# mkm-can
 
 A small C library for CAN, CAN-FD style frames, ISO-TP, I2C and SPI, written the way firmware is written, with simulated buses to test it on.
 
 **Everything here is simulated. Nothing was run on a microcontroller, a real CAN transceiver, a bus analyser or any real I2C or SPI part. The firmware in [firmware/](firmware/README.md) runs on an emulated Cortex-M3 in QEMU.** The one place it touches real software is Linux: the demo runs the ISO-TP code against the Linux kernel's own ISO-TP implementation over a virtual CAN interface (`vcan0`). A virtual interface carries whole frames, not bits and volts. See [docs/LIMITS.md](docs/LIMITS.md) for the full list of what is and is not modelled.
 
 Built with Claude Code (an AI coding assistant) under Martin Muskov's direction. [EXPLAIN.md](EXPLAIN.md) explains every part in plain words.
+
+## Two parts
+
+- **Bus libraries** (this folder): CAN, ISO-TP, I2C and SPI in C, with CAN worst-case timing analysis.
+- **[tracelite](tracelite/)** (C++20): finds timing and protocol faults in CAN and I2C logs, and decodes signals from DBC files.
+
+Both run on simulated buses and logs, not on hardware.
 
 ## What is in it
 
