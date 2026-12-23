@@ -13,7 +13,7 @@ What was run, when, and what it found. All on 21 December 2026, on one laptop (I
 | clang-tidy (broad check list, warnings as errors) | clean on `src/` and `bench/` (headers are checked through them) |
 | libFuzzer, first run | 443,315 inputs in 91 s, no crash, hang or sanitizer report |
 | libFuzzer, second run (5 minutes, starting from the first run's corpus) | 2,127,241 more inputs in 301 s (about 7,000 per second), no crash, hang or sanitizer report |
-| Fuzz corpus after merging | 1,942 files that each add coverage, in `fuzz/min`; the unmerged corpus is in `fuzz/corpus` (the three sample logs in `tests/data` are the seeds) |
+| Fuzz corpus after merging | 1,942 files that each add coverage (kept out of the repository; the three sample logs in `tests/data` are the seeds) |
 | Benchmark | see the README; one machine, synthetic input |
 
 ## What the tests cover
