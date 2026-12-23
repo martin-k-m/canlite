@@ -72,13 +72,15 @@ def frame_lengths(frames):
     return [int(line[2:]) for line in out]
 
 
-def play(bitrate, scenarios, by_priority=True):
+def play(bitrate, scenarios, by_priority=True, damage=None):
     """Each scenario is a list of (queued_ns, node, id, ext, data, event_ns).
     Returns for each one a list of (id, ext, event_ns, end_ns), in the order the frames
-    were sent, or None if a queue was full."""
+    were sent, or None if a queue was full.
+    damage, if given, lists for each scenario the frame attempts to damage."""
     lines = []
-    for releases in scenarios:
+    for releases, bad in zip(scenarios, damage or [()] * len(scenarios)):
         lines.append(f"S {bitrate} {int(by_priority)}")
+        lines += [f"X {n}" for n in bad]
         lines += [f"R {t} {n} {int(e)} {i:X} {hexdata(d)}" for t, n, i, e, d, _ in releases]
         lines.append("E")
     out = iter(run_sim(lines))

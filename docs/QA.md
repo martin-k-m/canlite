@@ -77,3 +77,10 @@ Laptop: Ubuntu (WSL2), fresh clone of the branch. CI: GitHub Actions, ubuntu-lat
 - `make busoff-check`: 2,000 random cases, 122,341 good frames, 0 mismatches between the C bus and the Python model. Five bugs were also planted in the C code by hand, one at a time, to see that this check notices them (not scripted, so `make` does not repeat it): 127 groups, 10-bit groups, a split idle run lost, a short run kept, frame slots not counted. It reported mismatches for all five.
 - `tools/mutation-check.sh`: 38 of 38 caught. The first run caught 37: the rule 8 test stopped at REC 128, where counting down by one also gives 127. The test now reaches 160.
 - Rules read in Bosch CAN Specification 2.0 (1991), Part A, fault confinement, rules 8 and 12.
+
+## 23 December 2026: CAN response times with bus errors
+
+Laptop: Ubuntu (WSL2), gcc 15.2, Python 3.13.
+
+- `RTA_ERROR_SETS=2000 make rta-test`: 17 tests, 0 failures. 2,000 sets, 16,885 messages, 60,736 runs, no response above its bound with errors, all 16,885 messages seen above the error-free bound. Highest response seen: 100.0% of its bound (rounded).
+- With `+ lost` deleted from the busy period equation, one test fails (the second instance worked by hand). That deletion changes the busy period and the per-instance values, not the worst response in that case.

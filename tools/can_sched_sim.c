@@ -6,6 +6,10 @@
  *                                   sender queues by priority, 0 = first in first out
  *   R <t_ns> <node> <ext> <id> <data>   a frame is queued at t_ns. Lines must be in time
  *                                   order. id is hex, data is hex or "-" for none
+ *   X <n>                           damage attempt number n on this bus (0 is the first
+ *                                   frame started). The sender must send it again, and
+ *                                   31 bit times are added for the error frame, which the
+ *                                   simulator itself does not model. Before any R.
  *   E                               play what is left, then print "E"
  *   L <ext> <id> <data>             print "L <bits>": the frame's length on the wire
  *                                   with stuff bits and the 3 bits of intermission
@@ -20,6 +24,13 @@
 
 #define SENDERS 7
 #define INTERMISSION_BITS 3U
+#define ERROR_BITS 31U /* as ERROR_BITS in tools/can_rta.py */
+#define MAX_ERRORS 16  /* fewer than the 32 that would take one sender to bus-off */
+
+static unsigned long attempt; /* frames started on this bus */
+static unsigned long damaged[MAX_ERRORS];
+static int ndamaged;
+static bool damaging; /* this step's errors are ours */
 
 static void fail(const char *what, unsigned long line) {
     (void)fprintf(stderr, "can_sched_sim: line %lu: %s\n", line, what);
@@ -28,11 +39,39 @@ static void fail(const char *what, unsigned long line) {
 
 static void on_event(void *ctx, const can_event_t *ev) {
     (void)ctx;
+    if (damaging) {
+        if (ev->kind == CAN_EV_FRAME) {
+            fail("a damaged frame was delivered", 0UL);
+        }
+        return; /* the error, and the sender going error-passive */
+    }
     if (ev->kind != CAN_EV_FRAME) {
         fail("bus error in a run that must have none", 0UL);
     }
     (void)printf("F %llu %d %X\n", (unsigned long long)ev->t_ns,
                  (ev->frame.flags & CAN_FLAG_EXT) != 0U ? 1 : 0, (unsigned)ev->frame.id);
+}
+
+/* One frame slot, damaged if its number was asked for. */
+static bool step(can_bus_t *bus) {
+    damaging = false;
+    for (int i = 0; i < ndamaged; i++) {
+        damaging = damaging || damaged[i] == attempt;
+    }
+    if (damaging) {
+        can_bus_inject_bit_flip(bus, 0U, 1U); /* the start bit: every receiver rejects it */
+    }
+    const bool ran = can_bus_step(bus);
+    if (ran) {
+        attempt++;
+        if (damaging) {
+            bus->now_ns += (uint64_t)ERROR_BITS * bus->bit_ns;
+        }
+    } else {
+        can_bus_inject_bit_flip(bus, 0U, 0U);
+    }
+    damaging = false;
+    return ran;
 }
 
 static int hex_digit(char c) {
@@ -64,6 +103,8 @@ static void start(can_bus_t *bus, unsigned bitrate, bool by_priority, unsigned l
         fail("bad bit rate", line);
     }
     can_bus_set_event_sink(bus, on_event, NULL);
+    attempt = 0UL;
+    ndamaged = 0;
     for (int i = 0; i <= SENDERS; i++) { /* the last node only listens and acknowledges */
         const int node = can_bus_add_node(bus, false);
         if (node != i || can_bus_set_tx_priority(bus, node, by_priority) != CL_OK) {
@@ -93,7 +134,7 @@ int main(void) {
             /* A frame that starts before t cannot see this release. One that starts at
              * t can, so stop stepping as soon as the bus reaches t. */
             while (bus.now_ns < t) {
-                if (!can_bus_step(&bus) && can_bus_idle_until(&bus, t) != CL_OK) {
+                if (!step(&bus) && can_bus_idle_until(&bus, t) != CL_OK) {
                     fail("cannot idle", line);
                 }
             }
@@ -112,8 +153,13 @@ int main(void) {
                 fail("bad frame", line);
             }
             (void)printf("L %u\n", (unsigned)(bits.n + INTERMISSION_BITS));
+        } else if (sscanf(text, "X %u", &num) == 1) {
+            if (!started || ndamaged >= MAX_ERRORS) {
+                fail("cannot damage", line);
+            }
+            damaged[ndamaged++] = num;
         } else if (text[0] == 'E' && started) {
-            while (can_bus_step(&bus)) {
+            while (step(&bus)) {
             }
             (void)printf("E\n");
         } else {
