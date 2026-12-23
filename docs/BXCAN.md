@@ -32,8 +32,8 @@ Before this goes on a board, compare `bxcan_regs.h` with RM0090, chapter "Contro
 
 | Check | Command | Result on 23 Dec 2026 |
 |---|---|---|
-| Host tests with ASan and UBSan | `make bxcan-test` | 28 tests, 53,377 checks, 0 failures |
-| Planted bugs | `make bxcan-mutants` | 42 of 42 caught |
+| Host tests with ASan and UBSan | `make bxcan-test` | 31 tests, 54,165 checks, 0 failures |
+| Planted bugs | `make bxcan-mutants` | 48 of 48 caught |
 | Ring buffer with two real threads, ThreadSanitizer | `make bxcan-ring` | 300,000 messages, no race. With the ordering taken out, the race is reported |
 | Registers against ST's header | `make bxcan-regs-check` | 186 compared, 0 different |
 | Two boards in Renode 1.17.1 | `make bxcan-renode` (runs in CI) | 1,706 frames on the hub, every check passed |
@@ -81,10 +81,14 @@ Not tried yet. You need two boards with an STM32F405, F407 or F446. **F401 and F
 ## Questions an interviewer may ask
 
 **1. How do you get from 8 MHz to 500 kbit/s?**
-8,000,000 / 500,000 = 16 clock ticks per bit. With prescaler 1 that is 16 time quanta of 125 ns. One quantum is the fixed sync segment. TS1 = 13 and TS2 = 2 fill the rest: 1 + 13 + 2 = 16. The bit is read after 14 quanta, and 14 / 16 = 87.5%. The register holds every value minus one, so BTR is `0x011C0000`. For 300 kbit/s the best is 8 MHz / (2 x 13) = 307.7 kbit/s, which is 2.6% off, so the calculator refuses.
+8,000,000 / 500,000 = 16 clock ticks per bit. With prescaler 1 that is 16 time quanta of 125 ns. One quantum is the fixed sync segment. TS1 = 13 and TS2 = 2 fill the rest: 1 + 13 + 2 = 16. The bit is read after 14 quanta, and 14 / 16 = 87.5%. The register holds every value minus one, so BTR is `0x011C0000`. Now 300 kbit/s: 26.67 ticks per bit, which does not exist. 27 ticks (prescaler 3, 9 quanta) give 296.3 kbit/s, 1.2% off. But to sample near 87.5% with 9 quanta, TS2 must be 1, and the calculator uses 2 or more, so that there is room to correct a late edge. With TS2 = 2 the sample point is 77.8%, outside the 5 points it allows. The best setting left is 26 ticks (2 x 13), 307.7 kbit/s, 2.6% off. The calculator returns that only if you accept such an error. The firmware asks for 0 error, so it would refuse.
 
 **2. What is SJW for, and why a crystal?**
-Two nodes never have exactly the same clock. At each edge the receiver may move its sample point by up to SJW quanta. With 16 quanta and SJW 2 the usual formula, SJW / (20 x quanta), allows about 0.6% per node. The chip's internal oscillator is only good to about 1%. So the firmware refuses to start CAN without the crystal. (The formula is from memory of the Bosch CAN specification.)
+Two nodes never have exactly the same clock. At each edge the receiver may move its sample point by up to SJW quanta. There are two limits, and the smaller one counts. Here a bit has 16 quanta, SJW is 2 and TS2 is 2:
+   - Keep up between edges: SJW / (20 x 16) = 2 / 320 = 0.63% per node.
+   - Survive an error frame: the shorter phase segment / (2 x (13 x 16 - TS2)) = 2 / 412 = 0.49% per node.
+
+So each clock may be off by 0.49%. The chip's internal oscillator is only good to about 1%, so the firmware refuses to start CAN without the crystal. (Both formulas and the 1% are from memory, not looked up.)
 
 **3. How do the filters work?**
 A filter bank holds two 32-bit numbers. In mask mode the second says which bits must match the first. In list mode they are two exact ids. A frame that matches no bank is still acknowledged on the bus, but the CPU never sees it. The driver always compares the IDE bit too. Without it, a filter for id 0x120 also accepts 29-bit frames that start with the same bits. With no active filter nothing is received, so the driver refuses an empty list.
@@ -118,7 +122,9 @@ No. Nobody acknowledges, so its counter climbs by 8 per try. But an error-passiv
 - No CAN-FD (bxCAN cannot do it). No sleep mode, no time stamps, no receive FIFO 1.
 - `bxcan_send` returning OK means "queued". Use `bxcan_tx_idle` to know that all frames were acknowledged.
 - The host tests reload a mailbox instantly. On a chip the interrupt needs time, and other frames can start meanwhile (question 4).
+- ISO-TP pauses (STmin) are kept from the end of one frame to the start of the next, and come out about one to two ticks too long. The wait for a flow control still starts when the frame before it is queued, not when it is sent.
+- There is no time limit for one frame. If nobody acknowledges in the middle of a long message, ISO-TP keeps saying "sending". The application must set its own limit, then call `bxcan_tx_flush` and `isotp_init`.
 - An overrun is counted once per event. Each event is at least one lost frame.
 - The queue is searched with interrupts off. It holds 32 frames at most. How long that takes on a chip was not measured.
 - Filters stop reception on CAN1 and CAN2 for a moment while they are written. Start CAN1 before CAN2. CAN2 was tested on the host only.
-- Restarting `bxcan_init` on a running controller does not empty the receive FIFO. The board code resets the peripheral first.
+- Calling `bxcan_init` again drops frames that were not sent, but up to three old frames in the receive FIFO are kept. The board code resets the peripheral first.

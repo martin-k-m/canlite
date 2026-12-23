@@ -148,12 +148,13 @@ static void write_filters(const bxcan_cfg_t *cfg) {
 
 /* ------------------------------------------------------------------ init */
 
-/* Wait until (MSR & mask) == want. Two limits: the clock, and a count in case the clock
+/* Wait until (register & mask) == want. Two limits: the clock, and a count in case the clock
  * does not run. */
-static cl_status_t wait_msr(const bxcan_t *can, uint32_t mask, uint32_t want) {
+static cl_status_t wait_reg(const bxcan_t *can, const volatile uint32_t *reg, uint32_t mask,
+                            uint32_t want) {
     const uint32_t start = can->cfg.now_ms(can->cfg.ctx);
     for (uint32_t spins = 0; spins < can->cfg.max_spins; spins++) {
-        if ((bxcan_rd(&can->cfg.regs->MSR) & mask) == want) {
+        if ((bxcan_rd(reg) & mask) == want) {
             return CL_OK;
         }
         if (can->cfg.now_ms(can->cfg.ctx) - start >= can->cfg.timeout_ms) {
@@ -186,35 +187,51 @@ cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg) {
     if (can == NULL || cfg == NULL || !cfg_ok(cfg)) {
         return CL_ERR_ARG;
     }
+    const bxcan_cfg_t c = *cfg; /* a copy: on a restart cfg may point into *can */
+    bxcan_regs_t *r = c.regs;
+
+    /* On a restart the interrupts are live. They must not run on a half cleared driver, so lock
+     * them out. IER = 0 alone is not enough: one may already be waiting in the NVIC. If so, it
+     * runs after the lock, finds nothing to do and returns. */
+    const uint32_t irq = bxcan_irq_save();
+    bxcan_wr(&r->IER, 0);
     memset(can, 0, sizeof(*can));
-    can->cfg = *cfg;
-    can->rx.buf = cfg->rx_buf;
-    can->rx.mask = (uint32_t)cfg->rx_cap - 1U;
-    bxcan_regs_t *r = cfg->regs;
+    can->cfg = c;
+    can->rx.buf = c.rx_buf;
+    can->rx.mask = (uint32_t)c.rx_cap - 1U;
+    bxcan_irq_restore(irq);
+
+    /* Frames of an earlier life must not go out later. No effect on an empty mailbox. */
+    bxcan_wr(&r->TSR, BXCAN_TSR_ABRQ(0U) | BXCAN_TSR_ABRQ(1U) | BXCAN_TSR_ABRQ(2U));
 
     /* One write that sets INRQ and clears SLEEP: after reset the controller sleeps, and with
      * SLEEP still set it would not enter init mode. ABOM stays 0 (this driver decides about
      * bus-off), NART 0 (the hardware retries), TXFP 0 (mailboxes go by identifier), RFLM 0. */
     bxcan_wr(&r->MCR, BXCAN_MCR_DBF | BXCAN_MCR_INRQ);
-    bxcan_wr(&r->IER, 0);
-    if (wait_msr(can, BXCAN_MSR_INAK | BXCAN_MSR_SLAK, BXCAN_MSR_INAK) != CL_OK) {
+    if (wait_reg(can, &r->MSR, BXCAN_MSR_INAK | BXCAN_MSR_SLAK, BXCAN_MSR_INAK) != CL_OK) {
         return CL_ERR_TIMEOUT;
     }
 
-    const uint32_t btr = timing_bits(&cfg->timing) | (cfg->loopback ? BXCAN_BTR_LBKM : 0U) |
-                         (cfg->silent ? BXCAN_BTR_SILM : 0U);
+    /* A frame that was on the wire ends first, then its mailbox is empty too. */
+    const uint32_t empty = BXCAN_TSR_TME(0U) | BXCAN_TSR_TME(1U) | BXCAN_TSR_TME(2U);
+    if (wait_reg(can, &r->TSR, empty, empty) != CL_OK) {
+        return CL_ERR_TIMEOUT;
+    }
+
+    const uint32_t btr = timing_bits(&c.timing) | (c.loopback ? BXCAN_BTR_LBKM : 0U) |
+                         (c.silent ? BXCAN_BTR_SILM : 0U);
     bxcan_wr(&r->BTR, btr);
     if (bxcan_rd(&r->BTR) != btr) {
         return CL_ERR_DEVICE;
     }
-    write_filters(cfg);
+    write_filters(&c);
     bxcan_wr(&r->TSR, BXCAN_TSR_RQCP(0U) | BXCAN_TSR_RQCP(1U) | BXCAN_TSR_RQCP(2U));
     bxcan_wr(&r->RF0R, BXCAN_RFR_FULL | BXCAN_RFR_FOVR);
     bxcan_wr(&r->MSR, BXCAN_MSR_ERRI | BXCAN_MSR_WKUI | BXCAN_MSR_SLAKI);
 
     /* Leave init mode. INAK only clears after 11 recessive bits in a row on the RX pin. */
     bxcan_wr(&r->MCR, BXCAN_MCR_DBF);
-    if (wait_msr(can, BXCAN_MSR_INAK, 0) != CL_OK) {
+    if (wait_reg(can, &r->MSR, BXCAN_MSR_INAK, 0) != CL_OK) {
         bxcan_wr(&r->MCR, BXCAN_MCR_DBF | BXCAN_MCR_INRQ);
         return CL_ERR_TIMEOUT;
     }
@@ -411,6 +428,18 @@ cl_status_t bxcan_send(bxcan_t *can, const can_frame_t *f) {
     }
     bxcan_irq_restore(irq);
     return st;
+}
+
+bool bxcan_tx_has(const bxcan_t *can, uint32_t id, uint8_t flags) {
+    const bxcan_msg_t probe = {.id = id, .flags = flags};
+    const uint32_t key = arbitration_key(&probe);
+    const uint32_t irq = bxcan_irq_save();
+    bool found = key_in_mailbox(can, key);
+    for (size_t i = 0; i < can->queued && !found; i++) {
+        found = can->cfg.tx_buf[i].key == key;
+    }
+    bxcan_irq_restore(irq);
+    return found;
 }
 
 bool bxcan_tx_idle(const bxcan_t *can) {

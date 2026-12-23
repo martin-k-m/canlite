@@ -18,5 +18,5 @@ sysbus.cpu VectorTableOffset 0x08000000
 
 logFile $buslog
 logLevel -1 canHub
-emulation RunFor "8"
+emulation RunFor "12"
 quit

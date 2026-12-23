@@ -125,7 +125,8 @@ static void test_timing_known_values(void) {
 
 static void test_timing_refuses(void) {
     bxcan_timing_t t;
-    /* The best an 8 MHz clock can do for 300 kbit/s is 4 MHz / 13 = 307.7 kbit/s, 2.6% off. */
+    /* 27 clocks per bit (3 x 9) would be 1.2% off, but a sample point near 87.5% then needs
+     * TS2 = 1, which the calculator does not use. Next best: 26 clocks (2 x 13), 2.6% off. */
     CHECK(bxcan_timing_calc(8000000, 300000, 875, 5000, &t) == CL_ERR_RANGE);
     CHECK(bxcan_timing_calc(8000000, 300000, 875, 30000, &t) == CL_OK);
     CHECK(t.prescaler == 2 && t.ts1 + t.ts2 == 12 && t.error_ppm == 25642);
@@ -897,6 +898,124 @@ static void test_isotp_unplugged(void) {
     CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_OK && len == sizeof(msg));
 }
 
+/* STmin is a promise to the receiver about the bus: from the end of one consecutive frame to the
+ * start of the next. More urgent traffic of other nodes holds our frames back here, and the
+ * frames must not come out bunched together afterwards. One step is a quarter millisecond, one
+ * frame on the wire. */
+static void test_isotp_stmin_on_the_wire(void) {
+    static const uint8_t msg[200] = {1, 2, 3};
+    for (uint8_t stmin = 1; stmin <= 3U; stmin++) {
+        for (unsigned burst = 0; burst <= 24U; burst++) {
+            fresh_start();
+            endpoint_start(&ea, &na, 0x7E0, 0x7E8, 0);
+            endpoint_start(&eb, &nb, 0x7E8, 0x7E0, 0);
+            eb.tp.cfg.stmin = stmin;
+            CHECK(isotp_send(&ea.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+            bxcan_model_t *const both[2] = {&na.hw, &nb.hw};
+            unsigned last_cf = 0;
+            unsigned cfs = 0;
+            unsigned too_close = 0;
+            for (unsigned step = 1; step < 2000U; step++) {
+                clock_ms += (step % 4U == 0U) ? 1U : 0U;
+                (void)bxcan_isotp_poll(&ea.link, clock_ms);
+                (void)bxcan_isotp_poll(&eb.link, clock_ms);
+                if (step % 29U < burst) {
+                    continue; /* another node has the bus */
+                }
+                can_frame_t f;
+                bool acked;
+                if (bxcan_model_bus(both, 2, &f, &acked) == 0 && (f.data[0] >> 4U) == 2U) {
+                    /* It takes this whole step, so the gap is the full steps in between. */
+                    too_close += (cfs > 0U && step - last_cf - 1U < 4U * stmin) ? 1U : 0U;
+                    last_cf = step;
+                    cfs++;
+                }
+                (void)serve(&na);
+                (void)serve(&nb);
+            }
+            CHECK(cfs == 28U);
+            CHECK(too_close == 0U);
+            const uint8_t *got = NULL;
+            size_t len = 0;
+            CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_OK && len == sizeof(msg));
+        }
+    }
+}
+
+/* ---- starting again ---- */
+
+typedef struct {
+    bool active;
+    bool first_seen;
+    bool first_was_locked;
+    unsigned irq_on_cleared; /* an interrupt could have run on a half cleared driver */
+    int on_wire;
+    unsigned countdown;
+} restart_t;
+
+static void restart_hook(void *ctx, bool irq_ok) {
+    restart_t *w = ctx;
+    if (!w->active) {
+        return;
+    }
+    if (!w->first_seen) {
+        w->first_seen = true;
+        w->first_was_locked = !irq_ok;
+    }
+    if (irq_ok && na.can.state == BXCAN_OFF && bxcan_model_irq_lines(&na.hw) != 0U) {
+        w->irq_on_cleared++;
+    }
+    if (w->on_wire >= 0 && --w->countdown == 0U) { /* the frame on the wire ends meanwhile */
+        bxcan_model_tx_end(&na.hw, w->on_wire, true);
+        w->on_wire = -1;
+    }
+}
+
+static void test_init_again_drops_old_frames(void) {
+    for (int with_wire = 0; with_wire <= 1; with_wire++) {
+        fresh_start();
+        node_start(&na);
+        CHECK(send_id(&na, 0x100, 0) == CL_OK);
+        (void)send_one(&na);
+        for (unsigned i = 0; i < 5U; i++) {
+            CHECK(send_id(&na, 0x200U + i, 0) == CL_OK);
+        }
+        /* A frame waits in the FIFO, so the receive interrupt is pending. */
+        const can_frame_t f = frame(0x321, 0, 1, 0);
+        CHECK(bxcan_model_rx(&na.hw, &f));
+        restart_t w = {.active = true, .on_wire = -1, .countdown = 12};
+        if (with_wire == 1) {
+            w.on_wire = bxcan_model_tx_start(&na.hw);
+        }
+        bxcan_model_set_hook(restart_hook, &w);
+        clock_step = 1;
+        const bxcan_cfg_t *own = &na.can.cfg; /* the natural thing to pass */
+        CHECK(bxcan_init(&na.can, own) == CL_OK);
+        w.active = false;
+        CHECK(w.first_was_locked);
+        CHECK(w.irq_on_cleared == 0U);
+        CHECK(bxcan_model_next_box(&na.hw) == -1); /* nothing old may go out */
+        (void)serve(&na);
+        CHECK(bxcan_tx_idle(&na.can));
+        CHECK(bxcan_get_stats(&na.can).tx_ok == 0);
+        CHECK(send_id(&na, 0x300, 0) == CL_OK);
+        CHECK(send_one(&na).id == 0x300);
+        CHECK(na.hw.violations == 0);
+    }
+}
+
+/* A mailbox that never becomes empty must end in an error, not in a hang. */
+static void test_init_again_with_a_stuck_mailbox(void) {
+    fresh_start();
+    node_start(&na);
+    CHECK(send_id(&na, 0x100, 0) == CL_OK);
+    (void)bxcan_model_tx_start(&na.hw);
+    clock_step = 1;
+    const bxcan_cfg_t cfg = na.cfg;
+    CHECK(bxcan_init(&na.can, &cfg) == CL_ERR_TIMEOUT);
+    CHECK(send_id(&na, 0x100, 0) == CL_ERR_STATE);
+}
+
 void run_bxcan_tests(void) {
     RUN(test_timing_known_values);
     RUN(test_timing_refuses);
@@ -926,4 +1045,7 @@ void run_bxcan_tests(void) {
     RUN(test_soak_interrupts_everywhere);
     RUN(test_isotp_over_driver);
     RUN(test_isotp_unplugged);
+    RUN(test_isotp_stmin_on_the_wire);
+    RUN(test_init_again_drops_old_frames);
+    RUN(test_init_again_with_a_stuck_mailbox);
 }

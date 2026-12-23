@@ -22,6 +22,32 @@ cl_status_t bxcan_isotp_init(bxcan_isotp_t *l, bxcan_t *can, isotp_t *tp, bxcan_
     return CL_OK;
 }
 
+/* Notice when the last consecutive frame has left. Reads the clock after looking, so the pause
+ * can only come out too long. */
+static void track_gap(bxcan_isotp_t *l) {
+    const uint8_t flags = l->tp->cfg.extended_ids ? CAN_FLAG_EXT : 0U;
+    if (l->cf_out && !bxcan_tx_has(l->can, l->tp->cfg.tx_id, flags)) {
+        l->cf_out = false;
+        l->gap_runs = true;
+        l->gap_from = l->can->cfg.now_ms(l->can->cfg.ctx);
+    }
+}
+
+static bool must_pause(bxcan_isotp_t *l) {
+    const isotp_t *tp = l->tp;
+    if (isotp_tx_state(tp) != ISOTP_TX_SEND_CF || tp->tx_stmin_ms == 0U || tp->fc_pending) {
+        return false; /* no pause asked for, or a flow control has to go out first */
+    }
+    if (l->cf_out) {
+        return true;
+    }
+    if (l->gap_runs) {
+        const uint32_t passed = l->can->cfg.now_ms(l->can->cfg.ctx) - l->gap_from;
+        l->gap_runs = passed <= tp->tx_stmin_ms;
+    }
+    return l->gap_runs;
+}
+
 cl_status_t bxcan_isotp_poll(bxcan_isotp_t *l, uint32_t now_ms) {
     can_frame_t f;
     for (unsigned i = 0; i < MAX_RX_PER_POLL && bxcan_recv(l->can, &f) == CL_OK; i++) {
@@ -31,7 +57,11 @@ cl_status_t bxcan_isotp_poll(bxcan_isotp_t *l, uint32_t now_ms) {
     }
     for (unsigned i = 0; i < MAX_TX_PER_POLL; i++) {
         /* isotp_poll hands out each frame once. If the driver is full, keep the frame. */
+        track_gap(l);
         if (!l->has_waiting) {
+            if (must_pause(l)) {
+                break;
+            }
             if (isotp_poll(l->tp, now_ms, &l->waiting) != CL_OK) {
                 break;
             }
@@ -45,6 +75,7 @@ cl_status_t bxcan_isotp_poll(bxcan_isotp_t *l, uint32_t now_ms) {
         if (st != CL_OK) {
             return st;
         }
+        l->cf_out = l->cf_out || (l->waiting.data[0] >> 4U) == 2U;
     }
     return CL_OK;
 }

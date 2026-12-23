@@ -153,7 +153,8 @@ typedef struct {
     _Atomic uint32_t n[BXCAN_N_COUNT];
 } bxcan_t;
 
-/* Set up the controller and join the bus. Blocks for at most two times timeout_ms.
+/* Set up the controller and join the bus. Blocks for at most three times timeout_ms. May be
+ * called again to restart: frames not yet sent are dropped, frames in the receive FIFO are kept.
  * CL_ERR_TIMEOUT: no answer from the peripheral (is its clock on?), or the bus never showed
  * 11 recessive bits (no transceiver, stuck wire). The controller is then left in init
  * mode with its interrupts off. */
@@ -166,6 +167,8 @@ cl_status_t bxcan_send(bxcan_t *can, const can_frame_t *f);
 cl_status_t bxcan_recv(bxcan_t *can, can_frame_t *out);
 /* true once every accepted frame was acknowledged or discarded. */
 bool bxcan_tx_idle(const bxcan_t *can);
+/* true while a frame with this identifier (and CAN_FLAG_EXT, CAN_FLAG_RTR) is not yet sent. */
+bool bxcan_tx_has(const bxcan_t *can, uint32_t id, uint8_t flags);
 /* Throw away everything not sent. A frame that is on the wire right now may still go out. */
 void bxcan_tx_flush(bxcan_t *can);
 
