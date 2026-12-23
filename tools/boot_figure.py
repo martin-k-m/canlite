@@ -72,6 +72,8 @@ def bug_table(bugs, y):
         for x, key in ((350, "power cuts"), (690, "bad transfers")):
             r = found.get(key, {})
             seen = [f"{v:,} {SHORT[k]}" for k, v in r.items() if k in SHORT]
+            if key == "power cuts" and "fails without a cut" in found:
+                seen.append("bricks without any cut too, if the update hangs")
             for n, line in enumerate(seen or ["nothing"]):
                 out.append(text(x, y + 20 + 18 * n, line, 14, BAD if seen else GREY))
             rows = max(rows, len(seen))
@@ -83,7 +85,7 @@ def bug_table(bugs, y):
 def main(source, target):
     r = json.loads(Path(source).read_text())
     one = {s["scenario"]: s for s in r["one cut"]}
-    out = [text(LEFT, 34, f"{r['cuts']:,} power cuts during a firmware update, {r['bricked']} bricked devices",
+    out = [text(LEFT, 34, f"{r['cuts']:,} power-cut cases during a firmware update, {r['bricked']} bricked devices",
                 20, weight="bold"),
            text(LEFT, 57, "Simulated flash. One bar is one erase or write step. The bar shows which firmware runs "
                 "after the power comes back,", 14, GREY),

@@ -1,0 +1,32 @@
+{
+ "image bytes": 21104,
+ "tests": 4,
+ "tests failed": 0,
+ "good update": {
+  "cases": 95,
+  "ran after": {
+   "version 1": 91,
+   "version 2": 4
+  },
+  "failed": 0,
+  "flash steps": 95,
+  "steps before the reset": 91
+ },
+ "update that hangs": {
+  "cases": 99,
+  "ran after": {
+   "version 1": 99
+  },
+  "failed": 0,
+  "flash steps": 99,
+  "steps before the reset": 91
+ },
+ "random kills": {
+  "cases": 200,
+  "ran after": {
+   "version 1": 151,
+   "version 2": 49
+  },
+  "failed": 0
+ }
+}

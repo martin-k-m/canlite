@@ -8,7 +8,7 @@ The code was written with Claude Code (an AI assistant) under Martin Muskov's di
 
 Run these in order. Each one shows one idea.
 
-1. `make test` and look at the last line: `97 tests, 42643 checks, 0 failures`. The tests run with AddressSanitizer (finds memory bugs) and UBSan (finds undefined behaviour).
+1. `make test` and look at the last line: `107 tests, 42726 checks, 0 failures`. The tests run with AddressSanitizer (finds memory bugs) and UBSan (finds undefined behaviour).
 2. `make examples && build/waveforms can`. You see one CAN frame cut into fields, with the stuff bits in brackets. Open `src/can.c` and find `enc_bit`. That function is the stuffing rule: after five equal bits it adds the opposite bit.
 3. `build/can_bus_demo`. Read the log from the top. Find the first frame `1014...` (ISO-TP first frame), the flow control `3003..`, the error frames `20000088`, and the line "node 0 is now bus-off".
 4. `build/waveforms i2c` and `build/waveforms spi`. Look at the labels under the I2C picture. Look at how MOSI changes in mode 0 versus mode 1.
@@ -16,6 +16,7 @@ Run these in order. Each one shows one idea.
 6. `tools/vcan_demo.sh`. Real Linux kernel code receives and sends messages with canlite's ISO-TP. All lines say PASS.
 7. `tools/mutation-check.sh isotp-sequence-number-wrong`. It breaks the code on purpose in a scratch copy and shows the tests notice.
 8. `make rta RTA_SETS=300`. Python computes how late each CAN message can be, and the simulated bus tries to break that number. Read "How late can a CAN message be?" below.
+9. `make boot-check`. The power is cut at every flash step of a firmware update. Read "A firmware update that survives power loss" below.
 
 ## The firmware
 
@@ -134,6 +135,56 @@ Files: `tools/can_rta.py` (the maths, about 100 lines), `tools/can_rta_check.py`
 
 **What had to be added to the simulator.** Three things were already there: arbitration bit by bit, exact stuff bits, 3 bits between frames. Two were missing: idle time (`can_bus_idle_until`), and a send queue ordered by priority (`can_bus_set_tx_priority`).
 
+## A firmware update that survives power loss
+
+Files: `boot/boot_state.c` (which slot to start), `boot/boot_update.c` (receive an image), `firmware/boot/bootloader.c` (the same code on the emulated Cortex-M3), `models/nor_model.c` (the flash, with a power switch), `tools/boot_sim.c` and `tools/boot_qemu.py` (the tests). Built with Claude Code, like the rest.
+
+**The problem.** The device must replace its own program, and the power can go at any moment. Half a program does not run. If the only copy is half written, the device is dead: a "brick".
+
+**What flash can do.** Erase sets a whole 4 KiB sector to 1 bits. Program turns 1 bits into 0 bits, at most 256 bytes at a time. There is no "replace". A step that loses power stops somewhere in the middle.
+
+**The layout.**
+
+```
+0x00000  record A      which slot to start (16 bytes, one sector each)
+0x01000  record B
+0x02000  slot 0        header (20 bytes) + image
+0x22000  slot 1        header (20 bytes) + image
+```
+
+**Rule 1: never touch what is in use.** The new image goes to the slot that is not running. Until the switch, the old image is not changed at all.
+
+**Rule 2: the switch is one small record.** It has a number and a CRC. A new record goes to the *other* record sector, with a higher number. The bootloader takes the valid record with the highest number. If the power goes while the new record is written, its CRC is wrong and the old record still counts. So the switch has happened or it has not. There is no state in between.
+
+**The update, step by step** (`boot_update.c`):
+
+1. `34` + header. Refused if the header CRC is wrong, the image does not fit, or the version is not newer. Then the free slot is erased.
+2. `36` + number + 256 bytes, once per page. A wrong number is refused. The same number again means our answer was lost: say yes, write nothing.
+3. `37`. Refused if bytes are missing. Read the whole image back from flash and check it. Then write the record: new slot, *on trial*, three tries.
+4. `11`: reset.
+
+The numbers look like UDS, the diagnostic protocol of cars. It is not a UDS implementation.
+
+**The start, step by step** (`boot_select`):
+
+1. Record says *confirmed*: check the image and start it. Nothing is written.
+2. Record says *on trial* with tries left, and the image is good: write a record with one try less, **then** start the image. A watchdog resets the chip if the image hangs.
+3. No tries left: write a record that points back to the old slot, and start that.
+
+**Confirm.** The firmware calls `boot_confirm` once it has seen a temperature come through the sensor, I2C, two queues and CAN. That turns *on trial* into *confirmed*.
+
+**Why count the try before the start?** An image that hangs never comes back to count it.
+
+**Why refuse an update during a trial?** The other slot then holds the only image that is proven to work. The update would erase it.
+
+**How the power is cut.** The flash model counts erase and write steps. The test says "stop in step n, after k bytes" or "in step n, each bit has changed or not, at random". On the computer, everything except the flash array is then thrown away and the device starts again. In QEMU the flash is a file on disk. The test kills QEMU, which loses RAM, registers and peripherals, and starts a new one with the same file.
+
+**What the test asks after each cut.** Does a complete, working image run? Is it the old or the new one, byte for byte? Did the record ever point at an incomplete image? Does the next update work?
+
+**Try it.** `make boot-check` prints one line per sweep and one per planted bug. To see one rule matter, open `boot/boot_state.c`, change `BOOT_RECORD_ADDR(1U - sector)` to `BOOT_RECORD_ADDR(sector)` and run `make boot-check` again.
+
+**CRC is not a signature.** A CRC catches damage. Anyone can compute one, so anyone can make an image that passes. A real product checks a signature with a public key in the bootloader.
+
 ## Reading order for the code
 
 1. `include/canlite/status.h`, `include/canlite/can.h`
@@ -144,4 +195,5 @@ Files: `tools/can_rta.py` (the maths, about 100 lines), `tools/can_rta_check.py`
 6. `src/i2c.c`, with `docs/DESIGN.md` open for the state diagram
 7. `src/spi.c`
 8. `drivers/temp_sensor.c`, then `drivers/spi_flash.c`
-9. `fuzz/fuzz_decode.c`, `tools/vcan_demo.c`, `tools/mutation-check.sh`
+9. `boot/boot.h`, `boot/boot_state.c`, `boot/boot_update.c`
+10. `fuzz/fuzz_decode.c`, `tools/vcan_demo.c`, `tools/mutation-check.sh`

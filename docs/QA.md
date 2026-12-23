@@ -59,3 +59,12 @@ Ubuntu (WSL2), gcc 15.2, Python 3.14.
 - `make rta RTA_SETS=5000 RTA_OUT=docs/can-rta.json`: 5,000 sets, 42,213 messages, 3,268,983 frames, no response above its bound, no frame longer than the formula. CI repeats this run and fails if `docs/can-rta.json` or the figure changes.
 - In the worst-case runs, 148 of 42,213 messages stayed more than one bit time below the bound with real frame lengths. The bound counts a more urgent message queued up to one bit time after the frame starts, and the simulator has no such overlap. With that margin cut to 1 ns, 30 messages are left. In the first 1,500 sets there were 7 of these. In all 7 a message arrived at the very nanosecond another frame started, where the bound counts it and the simulated run (which releases 1 ns later) does not.
 - `make test`: 97 tests, 42,643 checks, 0 failures. Three new tests for the priority send queue and idle time.
+
+## 23 December 2026: firmware update
+
+Laptop: Ubuntu (WSL2), arm-none-eabi-gcc 14.2.1, QEMU 10.2.1. CI: GitHub Actions, ubuntu-latest.
+
+- `make boot-check BOOT_OUT=docs/boot-check.json` (run in CI, which repeats it and fails if a number changes): 21,700 single cuts and 28,152 pairs of cuts, 0 bricked. 3,734 damaged transfers, no wrong image accepted. 8 of 8 planted bugs found.
+- `make boot-test BOOT_TEST_ARGS="--jobs 6 --random-kills 200 --out docs/boot-qemu.json"` (laptop, 645 seconds): 4 tests, 194 cuts in flash steps, 200 kills at random moments, 0 failures. CI runs every 8th step and 20 random kills.
+- `make test`: 107 tests, 42,726 checks, 0 failures. 10 new tests for the bootloader and its flash model.
+- Found while doing this, in the test and not in the bootloader: with the bug "record CRC not checked" the simulator itself crashed on a record that named slot 255, and the crash was counted as "bug found". The simulator now handles that record and a crash fails the run. The same look showed that two "bricks" of another bug were an old image that ran, so that has its own count now.

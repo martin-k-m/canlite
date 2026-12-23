@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 978" width="1000" height="978" font-family="Helvetica, Arial, sans-serif">
+<rect width="100%" height="100%" fill="white"/>
+<text x="40.0" y="34.0" font-size="20" fill="#1a1a1a" text-anchor="start" font-weight="bold">49,852 power-cut cases during a firmware update, 0 bricked devices</text>
+<text x="40.0" y="57.0" font-size="14" fill="#666666" text-anchor="start" font-weight="normal">Simulated flash. One bar is one erase or write step. The bar shows which firmware runs after the power comes back,</text>
+<text x="40.0" y="75.0" font-size="14" fill="#666666" text-anchor="start" font-weight="normal">over all the places inside that step where the power was cut.</text>
+<rect x="560.0" y="91.0" width="14.0" height="14.0" fill="#b9c4d0"/>
+<text x="580.0" y="103.0" font-size="14" fill="#1a1a1a" text-anchor="start" font-weight="normal">old firmware runs</text>
+<rect x="760.0" y="91.0" width="14.0" height="14.0" fill="#2f6da8"/>
+<text x="780.0" y="103.0" font-size="14" fill="#1a1a1a" text-anchor="start" font-weight="normal">new firmware runs</text>
+<text x="40.0" y="122.0" font-size="16" fill="#1a1a1a" text-anchor="start" font-weight="bold">A good update</text>
+<rect x="41.0" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="73.9" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="106.7" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="139.6" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="172.4" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="205.3" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="238.1" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="271.0" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="303.9" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="336.7" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="369.6" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="402.4" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="435.3" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="468.1" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="501.0" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="533.9" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="566.7" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="599.6" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="632.4" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="665.3" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="698.1" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="731.0" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="763.9" y="136.0" width="30.9" height="90.0" fill="#b9c4d0"/>
+<rect x="796.7" y="136.0" width="30.9" height="3.6" fill="#2f6da8"/>
+<rect x="796.7" y="139.6" width="30.9" height="86.4" fill="#b9c4d0"/>
+<rect x="829.6" y="136.0" width="30.9" height="90.0" fill="#2f6da8"/>
+<rect x="862.4" y="136.0" width="30.9" height="90.0" fill="#2f6da8"/>
+<rect x="895.3" y="136.0" width="30.9" height="90.0" fill="#2f6da8"/>
+<rect x="928.1" y="136.0" width="30.9" height="90.0" fill="#2f6da8"/>
+<path d="M42.0 231 v6 H103.7 v-6" fill="none" stroke="#666666"/>
+<text x="72.9" y="254.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">erase</text>
+<path d="M107.7 231 v6 H760.9 v-6" fill="none" stroke="#666666"/>
+<text x="434.3" y="254.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">write the image, 20 pages</text>
+<path d="M764.9 231 v6 H826.6 v-6" fill="none" stroke="#666666"/>
+<text x="795.7" y="254.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">switch</text>
+<path d="M830.6 231 v6 H892.3 v-6" fill="none" stroke="#666666"/>
+<text x="861.4" y="254.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">try 1</text>
+<path d="M896.3 231 v6 H958.0 v-6" fill="none" stroke="#666666"/>
+<text x="927.1" y="254.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">keep new</text>
+<text x="40.0" y="292.0" font-size="16" fill="#1a1a1a" text-anchor="start" font-weight="bold">An update that hangs</text>
+<rect x="41.0" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="69.8" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="98.5" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="127.2" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="156.0" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="184.8" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="213.5" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="242.2" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="271.0" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="299.8" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="328.5" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="357.2" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="386.0" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="414.8" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="443.5" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="472.2" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="501.0" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="529.8" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="558.5" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="587.2" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="616.0" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="644.8" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="673.5" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="702.2" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="731.0" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="759.8" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="788.5" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="817.2" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="846.0" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="874.8" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="903.5" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<rect x="932.2" y="306.0" width="26.8" height="90.0" fill="#b9c4d0"/>
+<path d="M42.0 401 v6 H95.5 v-6" fill="none" stroke="#666666"/>
+<text x="68.8" y="424.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">erase</text>
+<path d="M99.5 401 v6 H670.5 v-6" fill="none" stroke="#666666"/>
+<text x="385.0" y="424.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">write the image, 20 pages</text>
+<path d="M674.5 401 v6 H728.0 v-6" fill="none" stroke="#666666"/>
+<text x="701.2" y="424.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">switch</text>
+<path d="M732.0 401 v6 H785.5 v-6" fill="none" stroke="#666666"/>
+<text x="758.8" y="424.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">try 1</text>
+<path d="M789.5 401 v6 H843.0 v-6" fill="none" stroke="#666666"/>
+<text x="816.2" y="424.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">try 2</text>
+<path d="M847.0 401 v6 H900.5 v-6" fill="none" stroke="#666666"/>
+<text x="873.8" y="424.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">try 3</text>
+<path d="M904.5 401 v6 H958.0 v-6" fill="none" stroke="#666666"/>
+<text x="931.2" y="424.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">go back</text>
+<text x="40.0" y="470.0" font-size="16" fill="#1a1a1a" text-anchor="start" font-weight="bold">The same sweep on code with a bug planted in it</text>
+<text x="40.0" y="496.0" font-size="13" fill="#666666" text-anchor="start" font-weight="normal">planted bug</text>
+<text x="350.0" y="496.0" font-size="13" fill="#666666" text-anchor="start" font-weight="normal">found by power cuts</text>
+<text x="690.0" y="496.0" font-size="13" fill="#666666" text-anchor="start" font-weight="normal">found by damaged transfers</text>
+<line x1="40" y1="504" x2="960" y2="504" stroke="#dddddd"/>
+<text x="350.0" y="524.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">2 older version runs</text>
+<text x="350.0" y="542.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">4,322 switched to an incomplete image</text>
+<text x="690.0" y="524.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">718 switched to an incomplete image</text>
+<text x="40.0" y="524.0" font-size="14" fill="#1a1a1a" text-anchor="start" font-weight="normal">switch before the image is written</text>
+<line x1="40" y1="550" x2="960" y2="550" stroke="#dddddd"/>
+<text x="350.0" y="570.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">2 older version runs</text>
+<text x="350.0" y="588.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">4,322 damaged image started</text>
+<text x="350.0" y="606.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">4,322 switched to an incomplete image</text>
+<text x="690.0" y="570.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">718 damaged image started</text>
+<text x="690.0" y="588.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">718 switched to an incomplete image</text>
+<text x="40.0" y="570.0" font-size="14" fill="#1a1a1a" text-anchor="start" font-weight="normal">the same, and no check at start</text>
+<line x1="40" y1="614" x2="960" y2="614" stroke="#dddddd"/>
+<text x="350.0" y="634.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">4,823 bricked</text>
+<text x="350.0" y="652.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">2 older version runs</text>
+<text x="350.0" y="670.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">4,322 damaged image started</text>
+<text x="350.0" y="688.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">4,322 switched to an incomplete image</text>
+<text x="350.0" y="706.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">bricks without any cut too, if the update hangs</text>
+<text x="690.0" y="634.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">718 bricked</text>
+<text x="690.0" y="652.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">718 damaged image started</text>
+<text x="690.0" y="670.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">718 switched to an incomplete image</text>
+<text x="40.0" y="634.0" font-size="14" fill="#1a1a1a" text-anchor="start" font-weight="normal">the same, and no rollback</text>
+<line x1="40" y1="714" x2="960" y2="714" stroke="#dddddd"/>
+<text x="350.0" y="734.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">501 bricked</text>
+<text x="350.0" y="752.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">bricks without any cut too, if the update hangs</text>
+<text x="690.0" y="734.0" font-size="14" fill="#666666" text-anchor="start" font-weight="normal">nothing</text>
+<text x="40.0" y="734.0" font-size="14" fill="#1a1a1a" text-anchor="start" font-weight="normal">no rollback</text>
+<line x1="40" y1="760" x2="960" y2="760" stroke="#dddddd"/>
+<text x="350.0" y="780.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">1 bricked</text>
+<text x="350.0" y="798.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">bricks without any cut too, if the update hangs</text>
+<text x="690.0" y="780.0" font-size="14" fill="#666666" text-anchor="start" font-weight="normal">nothing</text>
+<text x="40.0" y="780.0" font-size="14" fill="#1a1a1a" text-anchor="start" font-weight="normal">no trial: new image confirmed at once</text>
+<line x1="40" y1="806" x2="960" y2="806" stroke="#dddddd"/>
+<text x="350.0" y="826.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">528 bricked</text>
+<text x="690.0" y="826.0" font-size="14" fill="#666666" text-anchor="start" font-weight="normal">nothing</text>
+<text x="40.0" y="826.0" font-size="14" fill="#1a1a1a" text-anchor="start" font-weight="normal">record rewritten in place</text>
+<line x1="40" y1="834" x2="960" y2="834" stroke="#dddddd"/>
+<text x="350.0" y="854.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">67 bricked</text>
+<text x="350.0" y="872.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">70 switched to an incomplete image</text>
+<text x="350.0" y="890.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">3 next update fails</text>
+<text x="690.0" y="854.0" font-size="14" fill="#666666" text-anchor="start" font-weight="normal">nothing</text>
+<text x="40.0" y="854.0" font-size="14" fill="#1a1a1a" text-anchor="start" font-weight="normal">record CRC not checked</text>
+<line x1="40" y1="898" x2="960" y2="898" stroke="#dddddd"/>
+<text x="350.0" y="918.0" font-size="14" fill="#666666" text-anchor="start" font-weight="normal">nothing</text>
+<text x="690.0" y="918.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">123 switched to an incomplete image</text>
+<text x="690.0" y="936.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">123 update lost</text>
+<text x="690.0" y="954.0" font-size="14" fill="#c8553d" text-anchor="start" font-weight="normal">123 wrong image accepted</text>
+<text x="40.0" y="918.0" font-size="14" fill="#1a1a1a" text-anchor="start" font-weight="normal">finished image not checked</text>
+</svg>
