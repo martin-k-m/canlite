@@ -21,7 +21,7 @@
 
 - The bound and the simulation agree about a model, not about a real network. Nothing was compared with a real bus.
 - Errors are a count you choose ("at most k per busy period"), not a rate. Nothing here says how many a real bus will see. `make rta` itself runs without errors; the error bound is checked by `tests/test_can_rta_errors.py`.
-- The simulator does not model error frames. For a damaged attempt the test harness adds the 31 bit times itself, and it damages only whole attempts, so the whole frame is always lost (the worst place for an error). Bus-off and error-passive delays are not in the bound.
+- The simulator does not model error frames. For a damaged attempt the test harness adds the 31 bit times itself, and it damages only whole attempts, so the whole frame is always lost (the worst place for an error). Bus-off and error-passive delays are not in the bound, so `errors_tolerated` never says more than 15 (from error counters at 0), and `response_bound` with more errors than that on one sender is not covered.
 - Classic data frames only. No remote frames, no CAN-FD.
 - Every node must offer its most urgent queued frame first, and a new urgent frame must be able to replace a waiting one. The bound does not hold for first in, first out queues.
 - Frames start only when the bus is idle, and all nodes see the same time. The bound keeps one bit time for nodes that disagree about the start. The simulator does not play that case, so that part of the margin is not tested.

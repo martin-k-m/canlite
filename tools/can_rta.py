@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 
 ERROR_BITS = 31    # longest error signalling and recovery, in bit times
+MAX_ERRORS = 15    # most errors in a row that leave a sender error-active (TEC +8 each)
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,10 @@ def fixed_point(step, start):
 def response_bound(messages, index, bit, errors=0):
     """Bound for messages[index]. The list is sorted, highest priority first.
     bit is the length of one bit. The bound holds if the bus sees at most `errors`
-    transmission errors during one busy period."""
+    transmission errors during one busy period.
+
+    It also assumes that every sender stays error-active and resends at once. Above
+    MAX_ERRORS errors on one sender that may be false (see errors_tolerated)."""
     me = messages[index]
     higher = messages[:index]
     lower = messages[index + 1:]
@@ -103,10 +107,17 @@ def all_bounds(messages, bit, errors=0):
     return [response_bound(messages, i, bit, errors) for i in range(len(messages))]
 
 
-def errors_tolerated(messages, index, bit, deadline, limit=1000):
+def errors_tolerated(messages, index, bit, deadline):
     """The most errors per busy period with which messages[index] still meets the
-    deadline (counted from its event). -1 if it misses with none."""
-    for errors in range(limit + 1):
+    deadline (counted from its event). -1 if it misses with none. Never more than
+    MAX_ERRORS, so that value means "at least this many": nothing is claimed beyond.
+
+    The errors may all hit one sender, in a row. The 16th takes its transmit error
+    counter from 0 to 128: it is error-passive and waits 8 more bits before it sends
+    again, and a lower priority frame can get in. The bound has neither. The 32nd
+    takes it to bus-off and the frame is not sent at all. The count assumes that
+    every error counter starts at 0."""
+    for errors in range(MAX_ERRORS + 1):
         if response_bound(messages, index, bit, errors).response > deadline:
             return errors - 1
-    return limit
+    return MAX_ERRORS

@@ -52,6 +52,23 @@ class ErrorsOnPaper(unittest.TestCase):
         self.assertEqual(can_rta.errors_tolerated(alone, 0, BIT, MS + 3 * step), 3)
         self.assertEqual(can_rta.errors_tolerated(alone, 0, BIT, MS + 3 * step - 1), 2)
 
+    def test_errors_tolerated_stops_where_the_sender_leaves_error_active(self):
+        # 124 bits every 1 ms: the response with k errors is 0.992 + k * 1.240 ms, so
+        # the arithmetic alone allows 39 within 50 ms. A sender is bus-off after 32.
+        one = table([1], c=124 * BIT)
+        self.assertLessEqual(can_rta.response_bound(one, 0, BIT, 39).response, 50 * MS)
+        self.assertGreater(can_rta.response_bound(one, 0, BIT, 40).response, 50 * MS)
+        self.assertEqual(can_rta.errors_tolerated(one, 0, BIT, 50 * MS), 15)
+
+    def test_an_error_pushes_the_busy_period_into_a_second_instance(self):
+        # 1 ms frame every 2 ms. One error costs 0.248 + 1 = 1.248 ms. Busy period:
+        # 1.248 + 1 = 2.248 ms, so a second event falls in it, and 1.248 + 2 = 3.248 ms.
+        # Instance 0 ends at 2.248 ms. Instance 1 waits 1.248 + 1 = 2.248 ms, was
+        # asked for at 2 ms and ends at 3.248 ms: 1.248 ms after its event.
+        bound = can_rta.response_bound(table([2]), 0, BIT, 1)
+        self.assertEqual(bound.busy, 3_248_000)
+        self.assertEqual(bound.per_instance, (2_248_000, 1_248_000))
+
 
 class ErrorsOnTheBus(unittest.TestCase):
     def test_one_frame_damaged_by_hand(self):

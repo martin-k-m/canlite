@@ -148,7 +148,7 @@ and, saved to a file (`build/sensor_demo trace.txt`), what a logic analyser's I2
 ![Timeline of a three-message example, and how close the simulation gets to the bound](docs/can-rta.svg)
 
 ```sh
-make rta-test    # 15 tests, a few seconds
+make rta-test    # 17 tests, a few seconds
 make rta         # 2,000 random sets (Python 3, no packages)
 make rta RTA_SETS=5000 RTA_OUT=docs/can-rta.json && make rta-figure    # the numbers and the figure here
 ```
@@ -179,7 +179,7 @@ Read the zeros. Random start times never found the first-instance bug: random te
 
 **The bound needs priority queues.** It assumes that every node offers its most urgent frame first. With plain first in, first out queues in the nodes, 4,345 of the 5,000 sets had a response above the bound.
 
-**With bus errors.** A damaged frame costs an error frame and then the frame again. `response_bound(..., errors=k)` adds k times (31 bit times plus the longest frame of equal or higher priority), and `errors_tolerated(...)` says how many errors a message can take before it misses its deadline. `RTA_ERROR_SETS=2000 make rta-test` damages 1 to 4 frames in the worst-case releases on the simulated bus:
+**With bus errors.** A damaged frame costs an error frame and then the frame again. `response_bound(..., errors=k)` adds k times (31 bit times plus the longest frame of equal or higher priority), and `errors_tolerated(...)` says how many errors a message can take before it misses its deadline, up to 15. It stops there because the errors may all hit one sender: the 16th makes it error-passive, which adds a wait the bound does not have, and the 32nd takes it to bus-off. `response_bound` with more than 15 errors on one sender is not covered either. `RTA_ERROR_SETS=2000 make rta-test` damages 1 to 4 frames in the worst-case releases on the simulated bus:
 
 | Measured, 23 Dec 2026 | Result |
 |---|---|

@@ -68,3 +68,10 @@ Laptop: Ubuntu (WSL2), arm-none-eabi-gcc 14.2.1, QEMU 10.2.1. CI: GitHub Actions
 - `make boot-test BOOT_TEST_ARGS="--jobs 6 --random-kills 200 --out docs/boot-qemu.json"` (laptop, 645 seconds): 4 tests, 194 cuts in flash steps, 200 kills at random moments, 0 failures. CI runs every 8th step and 20 random kills.
 - `make test`: 107 tests, 42,726 checks, 0 failures. 10 new tests for the bootloader and its flash model.
 - Found while doing this, in the test and not in the bootloader: with the bug "record CRC not checked" the simulator itself crashed on a record that named slot 255, and the crash was counted as "bug found". The simulator now handles that record and a crash fails the run. The same look showed that two "bricks" of another bug were an old image that ran, so that has its own count now.
+
+## 23 December 2026: CAN response times with bus errors
+
+Laptop: Ubuntu (WSL2), gcc 15.2, Python 3.13.
+
+- `RTA_ERROR_SETS=2000 make rta-test`: 17 tests, 0 failures. 2,000 sets, 16,885 messages, 60,736 runs, no response above its bound with errors, all 16,885 messages seen above the error-free bound. Highest response seen: 100.0% of its bound (rounded).
+- With `+ lost` deleted from the busy period equation, one test fails (the second instance worked by hand). That deletion changes the busy period and the per-instance values, not the worst response in that case.
