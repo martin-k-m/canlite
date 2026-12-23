@@ -1,8 +1,8 @@
 # EXPLAIN.md: canlite in plain words
 
-This file is for Martin. Read it top to bottom once, then keep it open while you read the code. The goal: you can open any file, say what it does, and answer questions about it in an interview.
+How canlite works, in plain words.
 
-The code was written with Claude Code (an AI assistant) under your direction. Say so when asked. The honest line is: "I directed an AI assistant to build it, I can explain every part, and I checked it by running it." Do not say you wrote it alone, and do not say it ran on real hardware. It did not.
+The code was written with Claude Code (an AI assistant) under Martin Muskov's direction. Everything here is simulated. None of it has run on real hardware.
 
 ## The ten-minute tour
 
@@ -54,7 +54,7 @@ Every function that can fail returns `cl_status_t`. Zero is OK. Negative is an e
 - `can_decode_bits` does the reverse and is strict. It removes stuff bits, checks every fixed bit, checks the CRC and demands the exact tail length. It reports `CL_ERR_STUFF`, `CL_ERR_FORM`, `CL_ERR_CRC` or `CL_ERR_TRUNC`.
 - The big property, checked by tests and by the fuzzer: if the decoder accepts some bits, then encoding the frame it found gives back exactly those bits. So the decoder accepts nothing the encoder could not have made.
 
-Where to look in an interview: `enc_bit` (stuffing), `dec_bit` and `dec_skip_stuff` (destuffing, and why the stuff bit after the last CRC bit is handled lazily), `can_decode_bits` (field by field).
+Where to look: `enc_bit` (stuffing), `dec_bit` and `dec_skip_stuff` (destuffing, and why the stuff bit after the last CRC bit is handled lazily), `can_decode_bits` (field by field).
 
 ### `src/can_bus.c`: the CAN bus
 
@@ -102,7 +102,7 @@ One rule matters: when an edge happens, whoever samples sees the value from just
 - `models/flash_model.c`: a pretend NOR flash. Programming can only turn 1 bits into 0 (so it ANDs), erase sets a whole 4 KiB sector to 0xFF, programs and erases need write-enable first and run when chip select goes high, and the chip is busy for a few status reads. Checked against the Winbond W25Q64JV-DTR datasheet (the same instruction set as the W25Q16JV) on 22 Dec 2026; the write-protect bits are not modelled.
 - `drivers/spi_flash.c`: write enable, check the latch, send the command, poll status until not busy, then the next page. One SPI transaction per `flash_drv_poll` call.
 
-### What "firmware style" means here (use these words)
+### What "firmware style" means here
 
 - **No dynamic allocation.** Every buffer is a fixed array that the caller owns. `make nomalloc` checks the library objects for heap calls.
 - **Explicit state machines.** One enum value per thing the code can be waiting for. No hidden state in the call stack.
@@ -133,45 +133,6 @@ Files: `tools/can_rta.py` (the maths, about 100 lines), `tools/can_rta_check.py`
 **How it is tested.** For each random set the bus plays the critical instant: a long less urgent frame starts, 1 ns later everything else is queued at once. It also plays random start times. No response may be above its bound. Then the same data is compared with five copies of the analysis that have a bug in them.
 
 **What had to be added to the simulator.** Three things were already there: arbitration bit by bit, exact stuff bits, 3 bits between frames. Two were missing: idle time (`can_bus_idle_until`), and a send queue ordered by priority (`can_bus_set_tx_priority`).
-
-### Interview questions
-
-**"Why not just measure it?"** With random start times the longest response seen was about half of the bound (median 50.6%). The worst case needs everything to line up. A measurement can easily miss it.
-
-**"What is the critical instant?"** The release pattern that gives the longest wait: a less urgent frame has just started, and then your message and all more urgent ones are queued at the same moment, and come back as often as they can.
-
-**"How can a low priority message delay a high priority one?"** A frame on the wire is never interrupted. So the delay is at most one frame, the longest less urgent one.
-
-**"What was wrong with the older analysis?"** It took the first instance for the worst one. That is true if you can interrupt, but a CAN frame cannot be interrupted, so your own first frame can push urgent work into your second one. On the simulated bus the second C took 3.416 ms where the older bound said 3.000 ms.
-
-**"How do you know the bound is not just very loose?"** I put the real frame lengths in the same formula. Then 42,065 of 42,213 messages came within one bit time of the bound. What is left with the standard formula is mostly the stuff bits.
-
-**"Which planted bug was hardest to catch?"** Looking at only the first instance. Only 22 of 5,000 random sets showed it, and random start times never did. That is why the published example is a test of its own. The missing one-bit margin is caught for a blunt reason: without it the formula for the least urgent message starts at a wait of zero and stays there.
-
-**"When does the bound not hold?"** When a node sends its frames in the order they were queued. An urgent frame then waits behind a slow one in its own node. In the simulation 4,345 of 5,000 sets went above the bound that way. It also does not cover errors and retransmission.
-
-**"Does zero violations prove it?"** No. It shows I could not break it in 3.27 million frames. The argument that it always holds is in the paper. The simulation checks my code, and that the bus model and the formula mean the same thing.
-
-## Questions you may get, and honest answers
-
-**"Did you run this on hardware?"** No. It is all simulated. The only real software it meets is the Linux kernel's ISO-TP over a virtual CAN interface. I can explain what that proves and what it does not: the framing logic agrees with the kernel's; it says nothing about timing, voltages or electrical behaviour.
-
-**"What is the hardest bug you hit?"** Two good ones. (1) AddressSanitizer found a buffer overflow in my flash driver: a page program is 260 bytes and the answer buffer was 68. (2) The I2C master decided the bus was free whenever both wires were high, but both wires are high between bits too, so a second master jumped in. The fix is to track START and STOP.
-
-**"How do you know the tests are good?"** Three ways. The CRCs match published values. The decoder is fuzzed against the encoder. And `tools/mutation-check.sh` makes 30 deliberate bugs, and the tests catch all 30. One bug was not caught at first (a sender ignoring block size), so I wrote a test for it. The 30 bugs are ones I chose, so this only shows the tests notice those kinds of mistakes.
-
-**"What would you do on real hardware?"** Replace the HAL function pointers with the chip's I2C and SPI peripheral code. Check bit timing and sample points with a logic analyser. Check the driver against the real part's datasheet, since my models are from memory. Add the data-phase bit-rate switch and the stuff-count field for real FD.
-
-**"Why C?"** It is what firmware is written in. The library is plain C11: fixed-width types, no recursion, no variable-length arrays (the compiler flag `-Wvla` enforces it), no heap. It was not checked against MISRA C; do not claim that.
-
-**"What does bus-off mean and why does it exist?"** A node whose transmit errors pile up is probably broken. After 32 failed attempts in a row (TEC above 255) it stops, so it cannot keep corrupting the bus. It can rejoin after 128 times 11 recessive bits.
-
-## What not to say
-
-- Do not say "tested on hardware", "works with a real ECU", or "verified against the CAN standard". The CRC check values are published, but nothing else was checked against ISO 11898-1 itself.
-- Do not call the FD support "CAN-FD compliant". It is FD style: no stuff-count field, no bit-rate switch. See `docs/LIMITS.md`.
-- Do not claim the sensor or flash models match a specific chip. They are simplified, from memory.
-- Do not say "AI wrote it so I do not know it". Read this file, read the code, and be able to say it back.
 
 ## Reading order for the code
 
