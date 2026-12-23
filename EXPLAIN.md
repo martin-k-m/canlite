@@ -121,6 +121,10 @@ Files: `tools/can_rta.py` (the maths, about 100 lines), `tools/can_rta_check.py`
 
 **What had to be added to the simulator.** Three things were already there: arbitration bit by bit, exact stuff bits, 3 bits between frames. Two were missing: idle time (`can_bus_idle_until`), and a send queue ordered by priority (`can_bus_set_tx_priority`).
 
+### When the bus has errors
+
+If any node sees a damaged frame it sends an error frame, and the sender sends the frame again. So one error costs a message up to 31 bit times of signalling plus one repeat of the longest frame that goes before it, or its own. Nothing of lower priority counts: it loses arbitration to us the next time round. For k errors the bound adds that cost k times, both to the busy period and to the wait of every instance. Turned round, it answers the design question: how many errors can this message take and still be on time?
+
 ## A firmware update that survives power loss
 
 Files: `boot/boot_state.c` (which slot to start), `boot/boot_update.c` (receive an image), `firmware/boot/bootloader.c` (the same code on the emulated Cortex-M3), `models/nor_model.c` (the flash, with a power switch), `tools/boot_sim.c` and `tools/boot_qemu.py` (the tests). Built with Claude Code, like the rest.
