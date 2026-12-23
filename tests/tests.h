@@ -10,5 +10,6 @@ void run_i2c_tests(void);
 void run_spi_tests(void);
 void run_driver_tests(void);
 void run_boot_tests(void);
+void run_bxcan_tests(void);
 
 #endif

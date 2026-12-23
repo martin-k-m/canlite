@@ -1,0 +1,31 @@
+/* ISO-TP (canlite/isotp.h) on top of the bxCAN driver. Main loop only. */
+#ifndef CANLITE_BXCAN_ISOTP_H
+#define CANLITE_BXCAN_ISOTP_H
+
+#include "bxcan.h"
+#include "canlite/isotp.h"
+
+/* A received frame that is not for the ISO-TP endpoint. */
+typedef void (*bxcan_other_fn)(void *ctx, const can_frame_t *f);
+
+typedef struct {
+    bxcan_t *can;
+    isotp_t *tp;
+    bxcan_other_fn on_other; /* may be NULL: such frames are dropped */
+    void *ctx;
+    can_frame_t waiting; /* taken from isotp_poll, but the driver had no room yet */
+    bool has_waiting;
+} bxcan_isotp_t;
+
+cl_status_t bxcan_isotp_init(bxcan_isotp_t *l, bxcan_t *can, isotp_t *tp, bxcan_other_fn on_other,
+                             void *ctx);
+
+/* Move what can be moved, then return. Call it often: every millisecond or after WFI.
+ * CL_OK, or CL_ERR_BUS_OFF if a frame could not be handed over; that frame is dropped and
+ * ISO-TP will report a timeout.
+ *
+ * isotp_tx_result() == CL_OK means that the last frame was queued, not that it was
+ * acknowledged. For a single frame that is all ISO-TP knows. bxcan_tx_idle() knows more. */
+cl_status_t bxcan_isotp_poll(bxcan_isotp_t *l, uint32_t now_ms);
+
+#endif

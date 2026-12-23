@@ -1,0 +1,930 @@
+/* The bxCAN driver against the fake controller in models/bxcan_model.c. */
+#include <string.h>
+
+#include "bxcan.h"
+#include "bxcan_isotp.h"
+#include "bxcan_model.h"
+#include "minitest.h"
+#include "tests.h"
+
+#define RX_CAP 8U
+#define TX_CAP 16U
+
+typedef struct {
+    bxcan_model_t hw;
+    bxcan_t can;
+    bxcan_cfg_t cfg;
+    bxcan_msg_t rx_buf[RX_CAP];
+    bxcan_tx_entry_t tx_buf[TX_CAP];
+} node_t;
+
+static node_t na;
+static node_t nb;
+static uint32_t clock_ms;
+static uint32_t clock_step; /* how far each look at the clock moves it */
+
+static const bxcan_filter_t accept_all[1] = {{.kind = BXCAN_FILTER_ALL}};
+
+static uint32_t fake_now(void *ctx) {
+    (void)ctx;
+    clock_ms += clock_step;
+    return clock_ms;
+}
+
+/* Run the handlers as the interrupt controller would: while a line is high. Returns how many
+ * calls it took; 100 means a line never went low, which on a chip hangs the program. */
+static unsigned serve(node_t *n) {
+    unsigned calls = 0;
+    for (unsigned lines = bxcan_model_irq_lines(&n->hw); lines != 0U && calls < 100U;
+         lines = bxcan_model_irq_lines(&n->hw)) {
+        calls++;
+        if ((lines & BXM_IRQ_TX) != 0U) {
+            bxcan_irq_tx(&n->can);
+        } else if ((lines & BXM_IRQ_RX0) != 0U) {
+            bxcan_irq_rx0(&n->can);
+        } else {
+            bxcan_irq_sce(&n->can);
+        }
+    }
+    return calls;
+}
+
+static void fresh_start(void) {
+    bxcan_model_reset_all();
+    clock_ms = 1000;
+    clock_step = 0;
+}
+
+static void node_prepare(node_t *n) {
+    memset(n, 0, sizeof(*n));
+    bxcan_model_init(&n->hw);
+    n->cfg.regs = &n->hw.window;
+    n->cfg.filter_regs = &n->hw.window;
+    (void)bxcan_timing_calc(8000000, 500000, 875, 0, &n->cfg.timing);
+    n->cfg.filters = accept_all;
+    n->cfg.nfilters = 1;
+    n->cfg.rx_buf = n->rx_buf;
+    n->cfg.rx_cap = RX_CAP;
+    n->cfg.tx_buf = n->tx_buf;
+    n->cfg.tx_cap = TX_CAP;
+    n->cfg.now_ms = fake_now;
+    n->cfg.timeout_ms = 10;
+    n->cfg.max_spins = 1000;
+}
+
+static void node_start(node_t *n) {
+    node_prepare(n);
+    CHECK(bxcan_init(&n->can, &n->cfg) == CL_OK);
+}
+
+static can_frame_t frame(uint32_t id, uint8_t flags, uint8_t len, uint8_t first) {
+    can_frame_t f;
+    memset(&f, 0, sizeof(f));
+    f.id = id;
+    f.flags = flags;
+    f.len = len;
+    for (unsigned i = 0; i < len; i++) {
+        f.data[i] = (uint8_t)(first + i);
+    }
+    return f;
+}
+
+static cl_status_t send_id(node_t *n, uint32_t id, uint8_t tag) {
+    const can_frame_t f = frame(id, 0, 1, tag);
+    return bxcan_send(&n->can, &f);
+}
+
+/* The next frame leaves node n and somebody acknowledges it. */
+static can_frame_t send_one(node_t *n) {
+    can_frame_t f;
+    memset(&f, 0, sizeof(f));
+    f.id = 0xFFFFFFFFU;
+    const int box = bxcan_model_tx_start(&n->hw);
+    if (box >= 0) {
+        bxcan_model_box_frame(&n->hw, box, &f);
+        bxcan_model_tx_end(&n->hw, box, true);
+    }
+    (void)serve(n);
+    return f;
+}
+
+/* ---- bit timing ---- */
+
+static void test_timing_known_values(void) {
+    bxcan_timing_t t;
+    /* 8 MHz crystal, 500 kbit/s: 16 quanta, sample after 14 of them. */
+    REQUIRE(bxcan_timing_calc(8000000, 500000, 875, 0, &t) == CL_OK);
+    CHECK(t.prescaler == 1 && t.ts1 == 13 && t.ts2 == 2 && t.sjw == 2);
+    CHECK(t.sample_permille == 875 && t.error_ppm == 0 && t.bitrate == 500000);
+    /* 42 MHz, the usual APB1 clock of an F407 at 168 MHz. */
+    REQUIRE(bxcan_timing_calc(42000000, 500000, 875, 0, &t) == CL_OK);
+    CHECK((uint32_t)t.prescaler * (1U + t.ts1 + t.ts2) == 84U);
+    CHECK(t.sample_permille >= 850 && t.sample_permille <= 900);
+    REQUIRE(bxcan_timing_calc(42000000, 1000000, 750, 0, &t) == CL_OK);
+    CHECK((uint32_t)t.prescaler * (1U + t.ts1 + t.ts2) == 42U);
+}
+
+static void test_timing_refuses(void) {
+    bxcan_timing_t t;
+    /* The best an 8 MHz clock can do for 300 kbit/s is 4 MHz / 13 = 307.7 kbit/s, 2.6% off. */
+    CHECK(bxcan_timing_calc(8000000, 300000, 875, 5000, &t) == CL_ERR_RANGE);
+    CHECK(bxcan_timing_calc(8000000, 300000, 875, 30000, &t) == CL_OK);
+    CHECK(t.prescaler == 2 && t.ts1 + t.ts2 == 12 && t.error_ppm == 25642);
+    /* 8 quanta at least: 1 Mbit/s needs an 8 MHz clock. */
+    CHECK(bxcan_timing_calc(4000000, 1000000, 875, 100000, &t) == CL_ERR_RANGE);
+    CHECK(bxcan_timing_calc(42000000, 1000, 875, 0, &t) == CL_ERR_RANGE);  /* prescaler > 1024 */
+    CHECK(bxcan_timing_calc(8000000, 500000, 100, 0, &t) == CL_ERR_RANGE); /* sample point */
+    CHECK(bxcan_timing_calc(0, 500000, 875, 0, &t) == CL_ERR_RANGE);
+    CHECK(bxcan_timing_calc(8000000, 0, 875, 0, &t) == CL_ERR_RANGE);
+    CHECK(bxcan_timing_calc(8000000, 1000001, 875, 0, &t) == CL_ERR_RANGE);
+    CHECK(bxcan_timing_calc(8000000, 500000, 875, 0, NULL) == CL_ERR_ARG);
+}
+
+/* Try every setting the registers allow and see that nothing beats the calculator. */
+static void test_timing_against_every_setting(void) {
+    static const uint32_t clocks[] = {8000000, 16000000, 30000000, 36000000, 42000000, 45000000};
+    static const uint32_t rates[] = {33333,  50000,  83333,  100000, 125000,
+                                     250000, 500000, 800000, 1000000};
+    for (size_t c = 0; c < sizeof(clocks) / sizeof(clocks[0]); c++) {
+        for (size_t r = 0; r < sizeof(rates) / sizeof(rates[0]); r++) {
+            double best = 1e9;
+            for (unsigned brp = 1; brp <= 1024U; brp++) {
+                for (unsigned q = BXCAN_MIN_QUANTA; q <= BXCAN_MAX_QUANTA; q++) {
+                    bool usable = false;
+                    for (unsigned ts2 = 2; ts2 <= 8U && ts2 + 2U <= q; ts2++) {
+                        const unsigned ts1 = q - 1U - ts2;
+                        const unsigned sp = ((1U + ts1) * 1000U + q / 2U) / q;
+                        usable = usable || (ts1 <= 16U && sp >= 825U && sp <= 925U);
+                    }
+                    const double got = (double)clocks[c] / ((double)brp * (double)q);
+                    double err = (got / (double)rates[r] - 1.0) * 1e6;
+                    err = (err < 0.0) ? -err : err;
+                    if (usable && err < best) {
+                        best = err;
+                    }
+                }
+            }
+            bxcan_timing_t t;
+            const cl_status_t st = bxcan_timing_calc(clocks[c], rates[r], 875, 20000, &t);
+            CHECK((st == CL_OK) == (best <= 20000.0));
+            if (st != CL_OK) {
+                continue;
+            }
+            CHECK((double)t.error_ppm >= best - 0.001 && (double)t.error_ppm <= best + 1.001);
+            const double real = (double)clocks[c] / ((double)t.prescaler * (1.0 + t.ts1 + t.ts2));
+            CHECK((double)t.bitrate >= real - 0.501 && (double)t.bitrate <= real + 0.501);
+            CHECK(t.ts1 <= 16 && t.ts2 >= 2 && t.ts2 <= 8 && t.sjw <= t.ts2 && t.sjw <= 4);
+        }
+    }
+}
+
+/* ---- init ---- */
+
+static void test_init_registers(void) {
+    fresh_start();
+    node_start(&na);
+    CHECK(na.hw.violations == 0);
+    CHECK(na.hw.reg[offsetof(bxcan_regs_t, BTR) / 4U] == 0x011C0000U); /* 13, 2, 2, 1, minus one */
+    CHECK((na.hw.reg[0] & (BXCAN_MCR_INRQ | BXCAN_MCR_SLEEP | BXCAN_MCR_ABOM | BXCAN_MCR_NART |
+                           BXCAN_MCR_TXFP)) == 0U);
+    CHECK((na.hw.reg[1] & (BXCAN_MSR_INAK | BXCAN_MSR_SLAK)) == 0U);
+    CHECK(bxcan_model_on_bus(&na.hw));
+    /* The filter bank split between CAN1 and CAN2 survived. */
+    CHECK(na.hw.reg[offsetof(bxcan_regs_t, FMR) / 4U] == 0x2A1C0E00U);
+}
+
+static void test_init_timeouts(void) {
+    /* No peripheral clock: every register reads 0. */
+    fresh_start();
+    node_prepare(&na);
+    na.hw.dead = true;
+    clock_step = 1;
+    CHECK(bxcan_init(&na.can, &na.cfg) == CL_ERR_TIMEOUT);
+    CHECK(clock_ms <= 1000U + na.cfg.timeout_ms + 2U);
+    CHECK(send_id(&na, 1, 0) == CL_ERR_STATE);
+    CHECK(bxcan_poll(&na.can) == CL_ERR_STATE);
+
+    /* RX pin stuck low: init mode works, joining the bus does not. */
+    fresh_start();
+    node_prepare(&na);
+    na.hw.bus_stuck_dominant = true;
+    clock_step = 1;
+    CHECK(bxcan_init(&na.can, &na.cfg) == CL_ERR_TIMEOUT);
+    CHECK((na.hw.reg[0] & BXCAN_MCR_INRQ) != 0U);
+    CHECK(na.hw.reg[offsetof(bxcan_regs_t, IER) / 4U] == 0U);
+
+    /* The clock stands still too: the second limit ends the wait. */
+    fresh_start();
+    node_prepare(&na);
+    na.hw.dead = true;
+    CHECK(bxcan_init(&na.can, &na.cfg) == CL_ERR_TIMEOUT);
+
+    /* Slow but alive, and the millisecond clock wraps in the middle. */
+    fresh_start();
+    node_prepare(&na);
+    na.hw.mode_delay = 6;
+    clock_ms = 0xFFFFFFFCU;
+    clock_step = 1;
+    CHECK(bxcan_init(&na.can, &na.cfg) == CL_OK);
+}
+
+static void test_init_refuses_bad_config(void) {
+    fresh_start();
+    node_prepare(&na);
+    bxcan_cfg_t c = na.cfg;
+    c.nfilters = 0; /* a controller without filters receives nothing: refuse, do not wonder */
+    CHECK(bxcan_init(&na.can, &c) == CL_ERR_ARG);
+    c = na.cfg;
+    c.rx_cap = 6;
+    CHECK(bxcan_init(&na.can, &c) == CL_ERR_ARG);
+    c = na.cfg;
+    c.timing.sjw = 3; /* longer than ts2 */
+    CHECK(bxcan_init(&na.can, &c) == CL_ERR_ARG);
+    c = na.cfg;
+    c.tx_cap = BXCAN_TXQ_MAX + 1U;
+    CHECK(bxcan_init(&na.can, &c) == CL_ERR_ARG);
+    const bxcan_filter_t bad = {.kind = BXCAN_FILTER_MASK, .id_a = 0x800, .mask_or_id_b = 0x7FF};
+    c = na.cfg;
+    c.filters = &bad; /* 0x800 needs CAN_FLAG_EXT */
+    CHECK(bxcan_init(&na.can, &c) == CL_ERR_ARG);
+    CHECK(bxcan_init(&na.can, NULL) == CL_ERR_ARG);
+}
+
+/* ---- receive ---- */
+
+static bool hears(node_t *n, uint32_t id, uint8_t flags) {
+    const can_frame_t f = frame(id, flags, 2, 0x40);
+    can_frame_t got;
+    const bool in = bxcan_model_rx(&n->hw, &f);
+    (void)serve(n);
+    const bool out = bxcan_recv(&n->can, &got) == CL_OK;
+    CHECK(in == out);
+    if (out) {
+        CHECK(got.id == id && got.flags == flags && got.len == 2);
+    }
+    return out;
+}
+
+static void test_filters(void) {
+    static const bxcan_filter_t set[] = {
+        {.kind = BXCAN_FILTER_PAIR, .id_a = 0x7E0, .mask_or_id_b = 0x100},
+        {.kind = BXCAN_FILTER_MASK, .id_a = 0x120, .mask_or_id_b = 0x7F0},
+        {.kind = BXCAN_FILTER_MASK,
+         .flags = CAN_FLAG_EXT,
+         .id_a = 0x18DAF100,
+         .mask_or_id_b = 0x1FFFFF00},
+        {.kind = BXCAN_FILTER_PAIR, .flags = CAN_FLAG_RTR, .id_a = 0x55, .mask_or_id_b = 0x55},
+    };
+    fresh_start();
+    node_prepare(&na);
+    na.cfg.filters = set;
+    na.cfg.nfilters = 4;
+    REQUIRE(bxcan_init(&na.can, &na.cfg) == CL_OK);
+    CHECK(na.hw.violations == 0);
+    CHECK(hears(&na, 0x7E0, 0));
+    CHECK(hears(&na, 0x100, 0));
+    CHECK(!hears(&na, 0x7E1, 0));
+    CHECK(!hears(&na, 0x101, 0));
+    CHECK(!hears(&na, 0x7E0, CAN_FLAG_RTR));
+    CHECK(hears(&na, 0x120, 0));
+    CHECK(hears(&na, 0x12F, 0));
+    CHECK(!hears(&na, 0x130, 0));
+    /* A 29-bit frame whose top 11 bits are 0x120 is not frame 0x120. */
+    CHECK(!hears(&na, 0x120U << 18U, CAN_FLAG_EXT));
+    CHECK(!hears(&na, 0x120, CAN_FLAG_RTR));
+    CHECK(hears(&na, 0x18DAF110, CAN_FLAG_EXT));
+    CHECK(!hears(&na, 0x18DAF210, CAN_FLAG_EXT));
+    CHECK(hears(&na, 0x55, CAN_FLAG_RTR));
+    CHECK(!hears(&na, 0x55, 0));
+}
+
+/* CAN2 has no filter registers. Its driver must use CAN1's, and leave CAN1's banks alone. */
+static void test_filters_of_can2(void) {
+    fresh_start();
+    node_start(&na);
+    node_prepare(&nb);
+    nb.cfg.filter_regs = &na.hw.window;
+    nb.cfg.first_bank = 14;
+    REQUIRE(bxcan_init(&nb.can, &nb.cfg) == CL_OK);
+    CHECK(na.hw.reg[offsetof(bxcan_regs_t, FA1R) / 4U] == ((1U << 14U) | 1U));
+    CHECK(hears(&na, 0x222, 0));
+    CHECK(na.hw.violations == 0 && nb.hw.violations == 0);
+}
+
+static void test_rx_contents(void) {
+    fresh_start();
+    node_start(&na);
+    can_frame_t f = frame(0x1ABCDEF0, CAN_FLAG_EXT, 8, 0x11);
+    can_frame_t got;
+    CHECK(bxcan_recv(&na.can, &got) == CL_AGAIN);
+    CHECK(bxcan_model_rx(&na.hw, &f));
+    CHECK(serve(&na) < 10U);
+    REQUIRE(bxcan_recv(&na.can, &got) == CL_OK);
+    CHECK(can_frame_equal(&f, &got));
+    /* Length code 15 is legal on the wire and means 8 bytes. */
+    f = frame(0x10, 0, 8, 1);
+    f.len = 15;
+    CHECK(bxcan_model_rx(&na.hw, &f));
+    (void)serve(&na);
+    REQUIRE(bxcan_recv(&na.can, &got) == CL_OK);
+    CHECK(got.len == 8 && got.data[7] == 8);
+}
+
+static void test_rx_order_and_slow_release(void) {
+    fresh_start();
+    node_start(&na);
+    na.hw.release_delay = 4;
+    for (uint8_t i = 0; i < 3U; i++) {
+        const can_frame_t f = frame(0x100U + i, 0, 1, i);
+        CHECK(bxcan_model_rx(&na.hw, &f));
+    }
+    CHECK(serve(&na) < 50U);
+    for (uint8_t i = 0; i < 3U; i++) {
+        can_frame_t got;
+        REQUIRE(bxcan_recv(&na.can, &got) == CL_OK);
+        CHECK(got.id == 0x100U + i && got.data[0] == i);
+    }
+    can_frame_t none;
+    CHECK(bxcan_recv(&na.can, &none) == CL_AGAIN);
+}
+
+static void test_rx_fifo_overrun_is_counted(void) {
+    fresh_start();
+    node_start(&na);
+    for (uint8_t i = 0; i < 5U; i++) {
+        const can_frame_t f = frame(0x100, 0, 1, i);
+        (void)bxcan_model_rx(&na.hw, &f);
+    }
+    (void)serve(&na);
+    CHECK(bxcan_get_stats(&na.can).rx_overruns == 1);
+    CHECK(bxcan_get_stats(&na.can).rx_frames == 3);
+    can_frame_t got;
+    /* RFLM = 0: the third place was overwritten, the first two are the oldest. */
+    CHECK(bxcan_recv(&na.can, &got) == CL_OK && got.data[0] == 0);
+    CHECK(bxcan_recv(&na.can, &got) == CL_OK && got.data[0] == 1);
+    CHECK(bxcan_recv(&na.can, &got) == CL_OK && got.data[0] == 4);
+}
+
+/* The hardware overruns at the worst moment: after the handler looked at the flags. */
+typedef struct {
+    node_t *n;
+    unsigned at; /* which access from now */
+} overrun_plan_t;
+
+static void overrun_hook(void *ctx, bool irq_ok) {
+    (void)irq_ok;
+    overrun_plan_t *p = ctx;
+    if (p->at == 0U) {
+        return;
+    }
+    p->at--;
+    if (p->at == 0U) {
+        const can_frame_t f = frame(0x100, 0, 1, 99);
+        (void)bxcan_model_rx(&p->n->hw, &f);
+    }
+}
+
+static void test_rx_overrun_during_handler_is_not_lost(void) {
+    for (unsigned at = 1; at <= 20U; at++) {
+        fresh_start();
+        node_start(&na);
+        for (uint8_t i = 0; i < 3U; i++) {
+            const can_frame_t f = frame(0x100, 0, 1, i);
+            (void)bxcan_model_rx(&na.hw, &f);
+        }
+        overrun_plan_t plan = {.n = &na, .at = at};
+        bxcan_model_set_hook(overrun_hook, &plan);
+        (void)serve(&na);
+        const bxcan_stats_t s = bxcan_get_stats(&na.can);
+        /* The fourth frame either found a place or was counted as an overrun. */
+        CHECK(s.rx_frames + s.rx_overruns == 4U || plan.at > 0U);
+    }
+}
+
+static void test_rx_ring_full(void) {
+    fresh_start();
+    node_start(&na);
+    for (uint8_t i = 0; i < RX_CAP + 2U; i++) {
+        const can_frame_t f = frame(0x100, 0, 1, i);
+        (void)bxcan_model_rx(&na.hw, &f);
+        CHECK(serve(&na) < 100U); /* the FIFO is emptied even if there is no room */
+    }
+    CHECK(bxcan_get_stats(&na.can).rx_ring_full == 2);
+    for (uint8_t i = 0; i < RX_CAP; i++) {
+        can_frame_t got;
+        REQUIRE(bxcan_recv(&na.can, &got) == CL_OK);
+        CHECK(got.data[0] == i);
+    }
+}
+
+/* ---- transmit ---- */
+
+static void test_tx_contents(void) {
+    fresh_start();
+    node_start(&na);
+    const can_frame_t want[] = {
+        frame(0x7E0, 0, 8, 0x10),
+        frame(0x1ABCDEF0, CAN_FLAG_EXT, 5, 0x20),
+        frame(0x123, CAN_FLAG_RTR, 0, 0),
+        frame(0, 0, 0, 0),
+    };
+    for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++) {
+        CHECK(bxcan_tx_idle(&na.can));
+        CHECK(bxcan_send(&na.can, &want[i]) == CL_OK);
+        CHECK(!bxcan_tx_idle(&na.can));
+        const can_frame_t got = send_one(&na);
+        CHECK(can_frame_equal(&got, &want[i]));
+    }
+    CHECK(bxcan_tx_idle(&na.can));
+    CHECK(bxcan_get_stats(&na.can).tx_ok == 4);
+    CHECK(na.hw.violations == 0);
+}
+
+static void test_tx_refuses(void) {
+    fresh_start();
+    node_start(&na);
+    can_frame_t f = frame(0x800, 0, 1, 0);
+    CHECK(bxcan_send(&na.can, &f) == CL_ERR_RANGE);
+    f = frame(1, 0, 9, 0);
+    CHECK(bxcan_send(&na.can, &f) == CL_ERR_RANGE);
+    f = frame(1, CAN_FLAG_FD, 8, 0);
+    CHECK(bxcan_send(&na.can, &f) == CL_ERR_RANGE);
+    CHECK(bxcan_send(&na.can, NULL) == CL_ERR_ARG);
+    for (unsigned i = 0; i < TX_CAP; i++) {
+        CHECK(send_id(&na, 0x200U + i, 0) == CL_OK);
+    }
+    CHECK(send_id(&na, 0x001, 0) == CL_ERR_BUSY);
+}
+
+static void test_tx_urgent_frame_overtakes(void) {
+    fresh_start();
+    node_start(&na);
+    CHECK(send_id(&na, 0x700, 0) == CL_OK);
+    CHECK(send_id(&na, 0x701, 0) == CL_OK);
+    CHECK(send_id(&na, 0x702, 0) == CL_OK);
+    const int on_wire = bxcan_model_tx_start(&na.hw); /* 0x700 is going out right now */
+    CHECK(send_id(&na, 0x001, 0) == CL_OK);
+    (void)serve(&na);
+    bxcan_model_tx_end(&na.hw, on_wire, true);
+    (void)serve(&na);
+    /* Without the abort 0x701 and 0x702 would go first. */
+    CHECK(send_one(&na).id == 0x001);
+    CHECK(send_one(&na).id == 0x701);
+    CHECK(send_one(&na).id == 0x702);
+    CHECK(bxcan_tx_idle(&na.can));
+    const bxcan_stats_t s = bxcan_get_stats(&na.can);
+    CHECK(s.tx_ok == 4 && s.tx_requeued == 1 && s.tx_discarded == 0);
+}
+
+static void test_tx_less_urgent_frame_does_not_abort(void) {
+    fresh_start();
+    node_start(&na);
+    for (uint32_t id = 0x100; id < 0x104U; id++) {
+        CHECK(send_id(&na, id, 0) == CL_OK);
+    }
+    (void)serve(&na);
+    CHECK(bxcan_get_stats(&na.can).tx_requeued == 0);
+    for (uint32_t id = 0x100; id < 0x104U; id++) {
+        CHECK(send_one(&na).id == id);
+    }
+}
+
+/* All three mailboxes hold one frame each, the least urgent is on the wire when it is
+ * aborted, and it gets through. It must not be sent again. */
+static void test_tx_abort_loses_the_race(void) {
+    for (int ok = 0; ok <= 1; ok++) {
+        fresh_start();
+        node_start(&na);
+        CHECK(send_id(&na, 0x702, 7) == CL_OK);
+        const int on_wire = bxcan_model_tx_start(&na.hw);
+        CHECK(send_id(&na, 0x700, 0) == CL_OK);
+        CHECK(send_id(&na, 0x701, 0) == CL_OK);
+        CHECK(send_id(&na, 0x001, 0) == CL_OK); /* aborts 0x702 */
+        CHECK(na.hw.abort_asked[on_wire]);
+        bxcan_model_tx_end(&na.hw, on_wire, ok == 1);
+        (void)serve(&na);
+        CHECK(send_one(&na).id == 0x001);
+        CHECK(send_one(&na).id == 0x700);
+        CHECK(send_one(&na).id == 0x701);
+        const can_frame_t last = send_one(&na);
+        CHECK((ok == 1) ? (last.id == 0xFFFFFFFFU) : (last.id == 0x702 && last.data[0] == 7));
+        CHECK(bxcan_tx_idle(&na.can));
+        CHECK(bxcan_get_stats(&na.can).tx_ok == 4);
+    }
+}
+
+/* Same identifier: they must leave in the order of the calls, also when mailbox 0 becomes free
+ * while mailbox 1 still waits, and also after an abort. */
+static void test_tx_same_id_keeps_order(void) {
+    fresh_start();
+    node_start(&na);
+    CHECK(send_id(&na, 0x010, 0) == CL_OK);
+    for (uint8_t i = 0; i < 6U; i++) {
+        CHECK(send_id(&na, 0x7E0, i) == CL_OK);
+    }
+    CHECK(send_one(&na).id == 0x010);
+    CHECK(send_one(&na).data[0] == 0);
+    CHECK(send_id(&na, 0x011, 0) == CL_OK);
+    CHECK(send_id(&na, 0x012, 0) == CL_OK);
+    CHECK(send_id(&na, 0x013, 0) == CL_OK); /* pushes 0x7E0 number 1 out of its mailbox */
+    (void)serve(&na);
+    CHECK(bxcan_get_stats(&na.can).tx_requeued == 1);
+    for (uint32_t id = 0x011; id <= 0x013U; id++) {
+        CHECK(send_one(&na).id == id);
+    }
+    for (uint8_t i = 1; i < 6U; i++) {
+        const can_frame_t f = send_one(&na);
+        CHECK(f.id == 0x7E0 && f.data[0] == i);
+    }
+    CHECK(bxcan_tx_idle(&na.can));
+}
+
+static void test_tx_priority_across_formats(void) {
+    fresh_start();
+    node_start(&na);
+    /* On the wire 11-bit data beats 11-bit remote beats 29-bit with the same first 11 bits. */
+    const can_frame_t order[] = {
+        frame(0x123, 0, 1, 0),
+        frame(0x123, CAN_FLAG_RTR, 0, 0),
+        frame(0x123U << 18U, CAN_FLAG_EXT, 1, 0),
+        frame((0x123U << 18U) | 1U, CAN_FLAG_EXT, 1, 0),
+        frame(0x124, 0, 1, 0),
+    };
+    for (size_t i = 5; i > 0U; i--) {
+        CHECK(bxcan_send(&na.can, &order[i - 1U]) == CL_OK);
+        (void)serve(&na);
+    }
+    for (size_t i = 0; i < 5U; i++) {
+        const can_frame_t f = send_one(&na);
+        CHECK(can_frame_equal(&f, &order[i]));
+    }
+}
+
+static void test_tx_flush(void) {
+    fresh_start();
+    node_start(&na);
+    for (unsigned i = 0; i < 5U; i++) {
+        CHECK(send_id(&na, 0x100U + i, 0) == CL_OK);
+    }
+    bxcan_tx_flush(&na.can);
+    (void)serve(&na);
+    CHECK(bxcan_tx_idle(&na.can));
+    CHECK(send_one(&na).id == 0xFFFFFFFFU);
+    CHECK(bxcan_get_stats(&na.can).tx_discarded == 5);
+    CHECK(send_id(&na, 0x100, 0) == CL_OK);
+    CHECK(send_one(&na).id == 0x100);
+}
+
+/* ---- errors ---- */
+
+/* Nobody else on the bus: no acknowledge. The node becomes error-passive, never bus-off. */
+static void test_lone_node(void) {
+    fresh_start();
+    node_start(&na);
+    CHECK(send_id(&na, 0x100, 0) == CL_OK);
+    bxcan_model_t *const alone[1] = {&na.hw};
+    for (unsigned i = 0; i < 100U; i++) {
+        can_frame_t f;
+        bool acked = true;
+        CHECK(bxcan_model_bus(alone, 1, &f, &acked) == 0);
+        CHECK(!acked);
+        CHECK(serve(&na) < 100U); /* the error interrupt does not repeat for ever */
+    }
+    const bxcan_errors_t e = bxcan_errors(&na.can);
+    CHECK(e.tec == 128 && e.warning && e.passive && !e.bus_off && e.last_error == 3);
+    const bxcan_stats_t s = bxcan_get_stats(&na.can);
+    CHECK(s.irq_warning == 1 && s.irq_passive == 1 && s.irq_bus_off == 0 && s.tx_ok == 0);
+    CHECK(!bxcan_tx_idle(&na.can));
+    CHECK(bxcan_poll(&na.can) == CL_OK);
+}
+
+static void test_error_interrupts_come_back(void) {
+    fresh_start();
+    node_start(&na);
+    for (unsigned round = 1; round <= 3U; round++) {
+        bxcan_model_set_counters(&na.hw, 100, 5);
+        CHECK(serve(&na) == 1U);
+        CHECK(bxcan_poll(&na.can) == CL_OK); /* still high: must not switch on again */
+        CHECK(serve(&na) == 0U);
+        CHECK(bxcan_get_stats(&na.can).irq_warning == round);
+        bxcan_model_set_counters(&na.hw, 95, 5);
+        CHECK(bxcan_poll(&na.can) == CL_OK);
+    }
+    const bxcan_errors_t e = bxcan_errors(&na.can);
+    CHECK(e.tec == 95 && e.rec == 5 && !e.warning);
+}
+
+static cl_status_t poll_at(node_t *n, uint32_t ms) {
+    clock_ms = ms;
+    return bxcan_poll(&n->can);
+}
+
+static void test_bus_off_and_recovery(void) {
+    fresh_start();
+    node_prepare(&na);
+    na.cfg.recover_wait_ms = 50;
+    REQUIRE(bxcan_init(&na.can, &na.cfg) == CL_OK);
+    for (unsigned i = 0; i < 5U; i++) {
+        CHECK(send_id(&na, 0x100U + i, 0) == CL_OK);
+    }
+    bxcan_model_set_counters(&na.hw, 256, 0);
+    CHECK(serve(&na) < 10U);
+    CHECK(bxcan_get_stats(&na.can).irq_bus_off == 1);
+    CHECK(send_id(&na, 0x200, 0) == CL_ERR_BUS_OFF); /* also before the first poll */
+    CHECK(bxcan_recover(&na.can) == CL_ERR_STATE);
+    CHECK(poll_at(&na, 2000) == CL_ERR_BUS_OFF);
+    (void)serve(&na);
+    CHECK(bxcan_tx_idle(&na.can)); /* old frames are gone */
+    CHECK(bxcan_get_stats(&na.can).tx_discarded == 5);
+
+    /* Nothing happens by itself: this configuration wants to be asked. */
+    bxcan_model_quiet(&na.hw, 1000);
+    CHECK(poll_at(&na, 5000) == CL_ERR_BUS_OFF);
+    CHECK(bxcan_errors(&na.can).bus_off);
+
+    CHECK(bxcan_recover(&na.can) == CL_OK);
+    CHECK(poll_at(&na, 5001) == CL_AGAIN); /* the pause of 50 ms was over long ago */
+    for (uint32_t t = 0; t < 10U && na.can.state != BXCAN_REC_LISTEN; t++) {
+        CHECK(poll_at(&na, 5002U + t) == CL_AGAIN);
+    }
+    CHECK((na.hw.reg[0] & BXCAN_MCR_INRQ) == 0U); /* it listens again */
+    for (uint32_t t = 0; t < 10U; t++) {
+        CHECK(poll_at(&na, 5020U + t) == CL_AGAIN);
+    }
+    bxcan_model_quiet(&na.hw, 127);
+    CHECK(poll_at(&na, 5100) == CL_AGAIN);
+    CHECK(send_id(&na, 0x200, 0) == CL_ERR_BUS_OFF);
+    bxcan_model_quiet(&na.hw, 1);
+    CHECK(poll_at(&na, 5101) == CL_OK);
+    CHECK(bxcan_get_stats(&na.can).recoveries == 1);
+    CHECK(send_id(&na, 0x200, 0) == CL_OK);
+    CHECK(send_one(&na).id == 0x200);
+
+    /* A second time: the interrupt was switched on again. */
+    (void)poll_at(&na, 5200);
+    bxcan_model_set_counters(&na.hw, 256, 0);
+    CHECK(serve(&na) < 10U);
+    CHECK(bxcan_get_stats(&na.can).irq_bus_off == 2);
+}
+
+static void test_auto_recovery_waits(void) {
+    fresh_start();
+    node_prepare(&na);
+    na.cfg.auto_recover = true;
+    na.cfg.recover_wait_ms = 100;
+    REQUIRE(bxcan_init(&na.can, &na.cfg) == CL_OK);
+    bxcan_model_set_counters(&na.hw, 256, 0);
+    (void)serve(&na);
+    CHECK(poll_at(&na, 2000) == CL_ERR_BUS_OFF);
+    CHECK(poll_at(&na, 2099) == CL_ERR_BUS_OFF);
+    CHECK(poll_at(&na, 2100) == CL_AGAIN);
+    /* The controller does not answer: go back, pause, ask again. */
+    na.hw.mode_left = 1000;
+    CHECK(poll_at(&na, 2105) == CL_AGAIN);
+    CHECK(poll_at(&na, 2110) == CL_ERR_BUS_OFF);
+    CHECK(poll_at(&na, 2150) == CL_ERR_BUS_OFF);
+    CHECK(poll_at(&na, 2210) == CL_AGAIN);
+}
+
+/* ---- everything at once ----
+ *
+ * After every single register access of the driver, the hardware may finish a frame, a frame may
+ * arrive, and a waiting interrupt runs, unless the driver holds interrupts off. This is where a
+ * missing critical section shows. */
+
+#define SOAK_IDS 6U
+
+typedef struct {
+    uint32_t rng;
+    bool in_irq;
+    int on_wire;
+    uint8_t next_out[SOAK_IDS]; /* per identifier: the number expected next */
+    unsigned out_total;
+    unsigned wrong_order;
+    uint8_t rx_sent;
+} soak_t;
+
+static uint32_t rnd(soak_t *s) {
+    s->rng ^= s->rng << 13U;
+    s->rng ^= s->rng >> 17U;
+    s->rng ^= s->rng << 5U;
+    return s->rng;
+}
+
+static void soak_wire(soak_t *s) {
+    if (s->on_wire < 0) {
+        s->on_wire = bxcan_model_tx_start(&na.hw);
+        return;
+    }
+    const bool ok = rnd(s) % 8U != 0U;
+    if (ok) {
+        can_frame_t f;
+        bxcan_model_box_frame(&na.hw, s->on_wire, &f);
+        const unsigned k = (unsigned)(f.id / 0x100U) % SOAK_IDS;
+        s->wrong_order += (f.data[0] != s->next_out[k]) ? 1U : 0U;
+        s->next_out[k]++;
+        s->out_total++;
+    }
+    bxcan_model_tx_end(&na.hw, s->on_wire, ok);
+    s->on_wire = -1;
+}
+
+static void soak_hook(void *ctx, bool irq_ok) {
+    soak_t *s = ctx;
+    if (rnd(s) % 6U == 0U) {
+        soak_wire(s);
+    }
+    if (rnd(s) % 40U == 0U) {
+        const can_frame_t f = frame(0x321, 0, 1, s->rx_sent);
+        s->rx_sent++;
+        (void)bxcan_model_rx(&na.hw, &f);
+    }
+    if (irq_ok && !s->in_irq) {
+        s->in_irq = true;
+        CHECK(serve(&na) < 100U);
+        s->in_irq = false;
+    }
+}
+
+static void test_soak_interrupts_everywhere(void) {
+    unsigned requeued = 0;
+    unsigned received = 0;
+    for (uint32_t seed = 1; seed <= 40U; seed++) {
+        fresh_start();
+        node_start(&na);
+        soak_t s;
+        memset(&s, 0, sizeof(s));
+        s.rng = seed * 2654435761U;
+        s.on_wire = -1;
+        uint8_t next_in[SOAK_IDS] = {0};
+        unsigned accepted = 0;
+        uint32_t arrivals = 0;
+        bxcan_model_set_hook(soak_hook, &s);
+        for (unsigned i = 0; i < 400U; i++) {
+            const uint32_t k = rnd(&s) % SOAK_IDS;
+            const cl_status_t st = send_id(&na, k * 0x100U + 1U, next_in[k]);
+            CHECK(st == CL_OK || st == CL_ERR_BUSY);
+            if (st == CL_OK) {
+                next_in[k]++;
+                accepted++;
+            }
+            can_frame_t f;
+            if (bxcan_recv(&na.can, &f) == CL_OK) {
+                arrivals++;
+            }
+        }
+        for (unsigned i = 0; i < 2000U && !bxcan_tx_idle(&na.can); i++) {
+            (void)bxcan_errors(&na.can);
+        }
+        CHECK(bxcan_tx_idle(&na.can));
+        bxcan_model_set_hook(NULL, NULL);
+        (void)serve(&na);
+        can_frame_t f;
+        while (bxcan_recv(&na.can, &f) == CL_OK) {
+            arrivals++;
+        }
+        const bxcan_stats_t st = bxcan_get_stats(&na.can);
+        CHECK(s.out_total == accepted); /* nothing lost, nothing sent twice */
+        CHECK(st.tx_ok == accepted);
+        CHECK(s.wrong_order == 0);
+        CHECK(st.rx_frames == arrivals);
+        CHECK(na.hw.violations == 0);
+        requeued += st.tx_requeued;
+        received += arrivals;
+    }
+    CHECK(requeued > 100U); /* the interesting path really ran */
+    CHECK(received > 100U);
+}
+
+/* ---- ISO-TP over two controllers ---- */
+
+typedef struct {
+    isotp_t tp;
+    bxcan_isotp_t link;
+    uint8_t buf[4096];
+    unsigned others;
+} endpoint_t;
+
+static endpoint_t ea;
+static endpoint_t eb;
+
+static void count_other(void *ctx, const can_frame_t *f) {
+    (void)f;
+    (*(unsigned *)ctx)++;
+}
+
+static void endpoint_start(endpoint_t *e, node_t *n, uint32_t tx, uint32_t rx, uint8_t bs) {
+    memset(e, 0, sizeof(*e));
+    node_start(n);
+    const isotp_cfg_t c = {.tx_id = tx,
+                           .rx_id = rx,
+                           .frame_len = 8,
+                           .block_size = bs,
+                           .pad_byte = 0xCC,
+                           .timeout_ms = 100};
+    CHECK(isotp_init(&e->tp, &c, e->buf, sizeof(e->buf)) == CL_OK);
+    CHECK(bxcan_isotp_init(&e->link, &n->can, &e->tp, count_other, &e->others) == CL_OK);
+}
+
+/* One millisecond: about four frames at 500 kbit/s. */
+static void run_ms(unsigned ms, bool connected) {
+    bxcan_model_t *const both[2] = {&na.hw, &nb.hw};
+    for (unsigned t = 0; t < ms; t++) {
+        clock_ms++;
+        (void)bxcan_poll(&na.can);
+        (void)bxcan_isotp_poll(&ea.link, clock_ms);
+        (void)bxcan_poll(&nb.can);
+        (void)bxcan_isotp_poll(&eb.link, clock_ms);
+        for (unsigned i = 0; i < 4U; i++) {
+            can_frame_t f;
+            bool acked;
+            (void)bxcan_model_bus(both, connected ? 2U : 1U, &f, &acked);
+            (void)serve(&na);
+            (void)serve(&nb);
+        }
+    }
+}
+
+static void test_isotp_over_driver(void) {
+    static const size_t sizes[] = {1, 7, 8, 62, 500, 4095};
+    static uint8_t msg[4095];
+    for (size_t i = 0; i < sizeof(msg); i++) {
+        msg[i] = (uint8_t)(i * 7U + (i >> 8U));
+    }
+    for (uint8_t bs = 0; bs <= 8U; bs = (uint8_t)(bs + 4U)) {
+        fresh_start();
+        endpoint_start(&ea, &na, 0x7E0, 0x7E8, bs);
+        endpoint_start(&eb, &nb, 0x7E8, 0x7E0, bs);
+        for (size_t k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++) {
+            CHECK(isotp_send(&ea.tp, msg, sizes[k], clock_ms) == CL_OK);
+            const uint8_t *got = NULL;
+            size_t len = 0;
+            for (unsigned t = 0; t < 1000U && isotp_rx_take(&eb.tp, &got, &len) != CL_OK; t++) {
+                run_ms(1, true);
+            }
+            REQUIRE(got != NULL);
+            CHECK(len == sizes[k] && memcmp(got, msg, len) == 0);
+            isotp_rx_release(&eb.tp);
+            run_ms(3, true);
+            CHECK(isotp_tx_state(&ea.tp) == ISOTP_TX_IDLE && isotp_tx_result(&ea.tp) == CL_OK);
+            CHECK(bxcan_tx_idle(&na.can));
+        }
+        CHECK(send_id(&na, 0x123, 0) == CL_OK);
+        run_ms(2, true);
+        CHECK(eb.others == 1 && ea.others == 0);
+        CHECK(na.hw.violations == 0 && nb.hw.violations == 0);
+    }
+}
+
+/* The cable is pulled. ISO-TP gives up, and the frame that still waits in a mailbox must be thrown
+ * away before the cable comes back. */
+static void test_isotp_unplugged(void) {
+    static const uint8_t msg[20] = {1, 2, 3};
+    fresh_start();
+    endpoint_start(&ea, &na, 0x7E0, 0x7E8, 0);
+    endpoint_start(&eb, &nb, 0x7E8, 0x7E0, 0);
+    CHECK(isotp_send(&ea.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+    run_ms(150, false);
+    CHECK(isotp_tx_state(&ea.tp) == ISOTP_TX_IDLE && isotp_tx_result(&ea.tp) == CL_ERR_TIMEOUT);
+    CHECK(!bxcan_tx_idle(&na.can));
+    CHECK(bxcan_errors(&na.can).passive);
+    bxcan_tx_flush(&na.can);
+    (void)serve(&na);
+    CHECK(bxcan_tx_idle(&na.can));
+    CHECK(isotp_send(&ea.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+    run_ms(20, true);
+    const uint8_t *got = NULL;
+    size_t len = 0;
+    CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_OK && len == sizeof(msg));
+}
+
+void run_bxcan_tests(void) {
+    RUN(test_timing_known_values);
+    RUN(test_timing_refuses);
+    RUN(test_timing_against_every_setting);
+    RUN(test_init_registers);
+    RUN(test_init_timeouts);
+    RUN(test_init_refuses_bad_config);
+    RUN(test_filters);
+    RUN(test_filters_of_can2);
+    RUN(test_rx_contents);
+    RUN(test_rx_order_and_slow_release);
+    RUN(test_rx_fifo_overrun_is_counted);
+    RUN(test_rx_overrun_during_handler_is_not_lost);
+    RUN(test_rx_ring_full);
+    RUN(test_tx_contents);
+    RUN(test_tx_refuses);
+    RUN(test_tx_urgent_frame_overtakes);
+    RUN(test_tx_less_urgent_frame_does_not_abort);
+    RUN(test_tx_abort_loses_the_race);
+    RUN(test_tx_same_id_keeps_order);
+    RUN(test_tx_priority_across_formats);
+    RUN(test_tx_flush);
+    RUN(test_lone_node);
+    RUN(test_error_interrupts_come_back);
+    RUN(test_bus_off_and_recovery);
+    RUN(test_auto_recovery_waits);
+    RUN(test_soak_interrupts_everywhere);
+    RUN(test_isotp_over_driver);
+    RUN(test_isotp_unplugged);
+}

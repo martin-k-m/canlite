@@ -1,0 +1,22 @@
+# Two emulated STM32F4 boards on one CAN hub. Run by tools/bxcan_renode_check.py, which sets
+# $tester, $ecu, $out and $repl.
+emulation CreateCANHub "canHub"
+
+mach create "tester"
+machine LoadPlatformDescription $repl
+connector Connect sysbus.can1 canHub
+sysbus.usart2 CreateFileBackend $testerlog true
+sysbus LoadELF $tester
+sysbus.cpu VectorTableOffset 0x08000000
+
+mach create "ecu"
+machine LoadPlatformDescription $repl
+connector Connect sysbus.can1 canHub
+sysbus.usart2 CreateFileBackend $eculog true
+sysbus LoadELF $ecu
+sysbus.cpu VectorTableOffset 0x08000000
+
+logFile $buslog
+logLevel -1 canHub
+emulation RunFor "8"
+quit

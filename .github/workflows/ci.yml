@@ -62,3 +62,29 @@ jobs:
         run: make rtos-test
       - name: Update the firmware in QEMU, killed at every 8th flash step and around the switch
         run: make boot-test BOOT_TEST_ARGS="--stride 8 --random-kills 20"
+
+  # The bxCAN driver for STM32F4 (docs/BXCAN.md): register definitions against ST's header,
+  # planted bugs, and the firmware on two boards in Renode. No hardware.
+  bxcan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+      - name: Registers and addresses against ST's header (pinned)
+        run: make bxcan-regs-check
+      - name: Driver tests, then the same with planted bugs
+        run: make bxcan-test bxcan-mutants
+      - name: Receive ring under ThreadSanitizer
+        run: sudo sysctl -w vm.mmap_rnd_bits=28 && make bxcan-ring
+      - name: Get Renode (pinned release, checked by SHA-256)
+        run: tools/fetch-renode.sh
+      - name: Two boards on one CAN bus in Renode, then planted bugs
+        run: make bxcan-renode
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bxcan-renode
+          path: build/renode/*.log

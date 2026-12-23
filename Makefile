@@ -25,7 +25,7 @@ TEST_SRC := $(sort $(wildcard tests/*.c))
 LIB_OBJ := $(patsubst %.c,$(BUILD)/lib/%.o,$(LIB_SRC))
 SAN_OBJ := $(patsubst %.c,$(BUILD)/san/%.o,$(LIB_SRC) $(TEST_SRC))
 ALL_C := $(LIB_SRC) $(TEST_SRC) $(wildcard examples/*.c) $(wildcard tools/*.c) $(wildcard fuzz/*.c)
-FW_FILES := $(wildcard firmware/*.c firmware/*.h firmware/boot/*.c firmware/boot/*.h)
+FW_FILES := $(wildcard firmware/*.c firmware/*.h firmware/boot/*.c firmware/boot/*.h firmware/stm32f4/*.c firmware/stm32f4/*.h)
 ALL_H := $(wildcard include/canlite/*.h) $(wildcard drivers/*.h) $(wildcard models/*.h) $(wildcard boot/*.h) $(wildcard fuzz/*.h) tests/minitest.h
 
 .PHONY: all test test-plain lint nomalloc fuzz fuzz-replay fuzz-merge examples all-checks clean \
@@ -81,10 +81,10 @@ lint: lint-cppcheck lint-tidy lint-format
 lint-cppcheck:
 	cppcheck --error-exitcode=1 --enable=warning,style,performance,portability \
 	  --inline-suppr --std=c11 --suppress=missingIncludeSystem --suppress=unusedFunction \
-	  --quiet $(INC) -Ifuzz $(ALL_C)
+	  --quiet $(INC) -Ifuzz -Itests $(ALL_C)
 
 lint-tidy:
-	clang-tidy --quiet $(ALL_C) -- $(WARN) $(INC) -Ifuzz -D_POSIX_C_SOURCE=200809L
+	clang-tidy --quiet $(ALL_C) -- $(WARN) $(INC) -Ifuzz -Itests -D_POSIX_C_SOURCE=200809L
 
 lint-format:
 	clang-format --dry-run -Werror $(ALL_C) $(ALL_H) $(FW_FILES)
@@ -174,6 +174,41 @@ boot-check: $(BUILD)/boot_sim
 
 boot-figure:
 	python3 tools/boot_figure.py docs/boot-check.json docs/boot-check.svg
+
+# --- bxCAN driver for STM32F4 (docs/BXCAN.md) ---
+
+BXCAN_WARN ?= $(WARN)
+BXCAN_SRC := drivers/bxcan.c drivers/bxcan_isotp.c models/bxcan_model.c src/isotp.c src/can.c src/status.c
+
+.PHONY: bxcan-test bxcan-mutants bxcan-ring bxcan-regs-check bxcan-fw bxcan-renode
+# Only the driver's own tests, for the planted bugs.
+$(BUILD)/bxcan_tests: $(BXCAN_SRC) tests/test_bxcan.c tools/bxcan_test_main.c $(wildcard drivers/bxcan*.h models/bxcan*.h)
+	@mkdir -p $(BUILD)
+	$(CC) $(BXCAN_WARN) $(INC) -Itests -O1 -g $(SAN) $(filter %.c,$^) -o $@
+bxcan-test: $(BUILD)/bxcan_tests
+	$(BUILD)/bxcan_tests
+bxcan-mutants:
+	python3 tools/bxcan_mutants.py
+# The receive ring with a real second thread, under ThreadSanitizer.
+bxcan-ring:
+	@mkdir -p $(BUILD)
+	$(CC) $(WARN) $(INC) -O2 -g -fsanitize=thread -pthread tools/bxcan_ring_threads.c -o $(BUILD)/bxcan_ring_threads
+	$(BUILD)/bxcan_ring_threads
+	@# The same with the ordering taken out must be reported, or this check sees nothing.
+	@mkdir -p $(BUILD)/ring_bug
+	@sed 's/memory_order_release/memory_order_relaxed/; s/memory_order_acquire/memory_order_relaxed/' \
+	  drivers/bxcan_ring.h > $(BUILD)/ring_bug/bxcan_ring.h
+	@$(CC) $(WARN) -I$(BUILD)/ring_bug $(INC) -O2 -g -fsanitize=thread -pthread tools/bxcan_ring_threads.c \
+	  -o $(BUILD)/bxcan_ring_bug
+	@if $(BUILD)/bxcan_ring_bug > $(BUILD)/ring_bug/log 2>&1; then echo "planted ordering bug NOT caught"; exit 1; \
+	  else grep -q "data race" $(BUILD)/ring_bug/log && echo "bxcan-ring: planted ordering bug caught"; fi
+bxcan-regs-check:
+	tools/bxcan-regs-check.sh
+bxcan-fw:
+	$(MAKE) -f firmware/stm32f4/Makefile
+# Needs Renode: tools/fetch-renode.sh (CI does this).
+bxcan-renode:
+	python3 tools/bxcan_renode_check.py --renode third_party/renode/renode --mutants
 
 all-checks: test nomalloc fuzz-replay lint
 

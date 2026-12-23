@@ -1,0 +1,109 @@
+"""Plant one bug at a time in the bxCAN driver and see whether the host tests notice.
+
+The bugs were chosen by hand, so "all caught" says the tests see these mistakes and no more.
+A bug that hangs the tests counts as caught (time limit). A bug that does not compile is an error.
+
+  python3 tools/bxcan_mutants.py [name ...]
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+D, R, L, P = "drivers/bxcan.c", "drivers/bxcan_ring.h", "drivers/bxcan_isotp.c", "drivers/bxcan_regs.h"
+
+# name, file, text (exactly once), replacement
+MUTANTS = [
+    ("btr-prescaler-off-by-one", D, "(uint32_t)(t->prescaler - 1U)", "(uint32_t)(t->prescaler)"),
+    ("btr-ts1-ts2-swapped", P, "#define BXCAN_BTR_TS1_POS 16U", "#define BXCAN_BTR_TS1_POS 20U"),
+    ("timing-ignores-tolerance", D, "if (ppm64 > max_error_ppm) {", "if (ppm64 > max_error_ppm && 0) {"),
+    ("timing-prescaler-rounds-down", D, "((uint64_t)pclk_hz + per_step / 2U) / per_step", "((uint64_t)pclk_hz) / per_step"),
+    ("timing-prescaler-unlimited", D, "if (brp == 0U || brp > 1024U) {", "if (brp == 0U) {"),
+    ("timing-sjw-longer-than-ts2", D, "(ts2 < 4U) ? ts2 : 4U", "(ts2 < 4U) ? 4U : 4U"),
+    ("init-leaves-sleep-set", D, "bxcan_wr(&r->MCR, BXCAN_MCR_DBF | BXCAN_MCR_INRQ);\n    bxcan_wr(&r->IER, 0);",
+     "bxcan_wr(&r->MCR, bxcan_rd(&r->MCR) | BXCAN_MCR_INRQ);\n    bxcan_wr(&r->IER, 0);"),
+    ("init-does-not-wait-for-inak", D, "if (wait_msr(can, BXCAN_MSR_INAK | BXCAN_MSR_SLAK, BXCAN_MSR_INAK) != CL_OK) {",
+     "if (0) {"),
+    ("init-does-not-wait-to-join", D, "if (wait_msr(can, BXCAN_MSR_INAK, 0) != CL_OK) {", "if (0) {"),
+    ("wait-without-clock-limit", D, ">= can->cfg.timeout_ms) {\n            break;", ">= can->cfg.timeout_ms) {\n            (void)0;"),
+    ("wait-breaks-when-clock-wraps", D, "if (can->cfg.now_ms(can->cfg.ctx) - start >= can->cfg.timeout_ms) {",
+     "if (can->cfg.now_ms(can->cfg.ctx) >= start + can->cfg.timeout_ms) {"),
+    ("filter-ignores-ide", D, "| BXCAN_IR_IDE | BXCAN_IR_RTR;", "| BXCAN_IR_RTR;"),
+    ("filter-list-mode-forgotten", D, "lists |= 1U << bank;", "(void)0;"),
+    ("filter-without-finit", D, "bxcan_wr(&r->FMR, bxcan_rd(&r->FMR) | BXCAN_FMR_FINIT);", "(void)0;"),
+    ("filter-finit-left-on", D, "bxcan_wr(&r->FMR, bxcan_rd(&r->FMR) & ~BXCAN_FMR_FINIT);", "(void)0;"),
+    ("filter-clobbers-can1-banks", D, "bxcan_wr(&r->FA1R, bxcan_rd(&r->FA1R) & ~mine);", "bxcan_wr(&r->FA1R, 0);"),
+    ("rx-fifo-not-released", D, "bxcan_wr(&r->RF0R, BXCAN_RFR_RFOM);", "(void)0;"),
+    ("rx-release-with-or-equals", D, "bxcan_wr(&r->RF0R, BXCAN_RFR_RFOM);", "bxcan_wr(&r->RF0R, bxcan_rd(&r->RF0R) | BXCAN_RFR_RFOM);"),
+    ("rx-does-not-wait-for-release", D, " || (rfr & BXCAN_RFR_RFOM) != 0U) {", ") {"),
+    ("rx-overrun-not-counted", D, "bump(can, BXCAN_N_OVERRUN);", "(void)0;"),
+    ("rx-length-not-limited", D, "(uint8_t)((dlc > 8U) ? 8U : dlc)", "(uint8_t)dlc"),
+    ("ring-one-too-many", R, "if (head - tail > r->mask) {", "if (head - tail > r->mask + 1U) {"),
+    ("tx-no-abort", D, "if (!aborting && worst", "if (0 && !aborting && worst"),
+    ("tx-aborts-for-less-urgent", D, "q[pos].key < can->slot[worst].key) {", "q[pos].key != can->slot[worst].key) {"),
+    ("tx-aborts-most-urgent", D, "s->key > can->slot[worst].key) {", "s->key < can->slot[worst].key) {"),
+    ("tx-aborted-frame-lost", D, "queue_insert(can, &s->msg, s->key, s->seq);", "(void)0;"),
+    ("tx-aborted-frame-to-the-back", D, "queue_insert(can, &s->msg, s->key, s->seq);", "queue_insert(can, &s->msg, s->key, can->next_seq++);"),
+    ("tx-abort-ignores-txok", D, "if ((tsr & BXCAN_TSR_TXOK(m)) != 0U) {", "if ((tsr & BXCAN_TSR_TXOK(m)) != 0U && !s->aborting) {"),
+    ("tx-same-id-in-two-mailboxes", D, "if (key_in_mailbox(can, q[pos].key)) {", "if (0) {"),
+    ("tx-tsr-with-or-equals", D, "bxcan_wr(&can->cfg.regs->TSR, BXCAN_TSR_ABRQ(worst));", "bxcan_wr(&can->cfg.regs->TSR, tsr | BXCAN_TSR_ABRQ(worst));"),
+    ("tx-no-room-kept-for-aborted", D, "if (tx_pending(can) < can->cfg.tx_cap) {", "if (can->queued < can->cfg.tx_cap) {"),
+    ("tx-txrq-before-data", D, "bxcan_wr(&box->TDTR, e->msg.len);", "bxcan_wr(&box->TIR, tir | BXCAN_IR_TXRQ);\n    bxcan_wr(&box->TDTR, e->msg.len);"),
+    ("tx-send-without-critical-section", D, "    const uint32_t irq = bxcan_irq_save();\n    if (tx_pending(can)",
+     "    const uint32_t irq = 0;\n    if (tx_pending(can)"),
+    ("tx-ide-key-wrong", D, "| (3U << 19U) |", "| (0U << 19U) |"),
+    ("sce-interrupt-storm", D, "bxcan_wr(&r->IER, ier & ~seen);", "bxcan_wr(&r->IER, ier);"),
+    ("sce-never-armed-again", D, "bxcan_wr(&r->IER, ier | arm);", "(void)0;"),
+    ("bus-off-keeps-old-frames", D, "            bxcan_tx_flush(can);\n", ""),
+    ("bus-off-send-accepted", D, "if (can->state != BXCAN_RUNNING || (bxcan_rd(&can->cfg.regs->ESR) & BXCAN_ESR_BOFF) != 0U) {",
+     "if (can->state != BXCAN_RUNNING) {"),
+    ("recovery-stays-in-init", D, "            bxcan_wr(&r->MCR, BXCAN_MCR_DBF);\n            can->state", "            can->state"),
+    ("recovery-does-not-wait-for-boff", D, " && (esr & BXCAN_ESR_BOFF) == 0U) {\n            can->state = BXCAN_RUNNING;", ") {\n            can->state = BXCAN_RUNNING;"),
+    ("recovery-without-pause", D, "now - can->since_ms >= can->cfg.recover_wait_ms) {", "now - can->since_ms >= 0U) {"),
+    ("isotp-frame-lost-when-full", L, "        if (st == CL_ERR_BUSY) {", "        if (st == CL_ERR_BUSY && 0) {"),
+]
+
+
+def main():
+    wanted = sys.argv[1:]
+    todo = [m for m in MUTANTS if not wanted or m[0] in wanted]
+    missed = []
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = Path(tmp) / "tree"
+        shutil.copytree(ROOT, tree, ignore=shutil.ignore_patterns(".git", "third_party", "build"))
+        env = dict(os.environ, MAKEFLAGS="")
+        # Only warnings that a planted bug causes (an unused variable) are allowed.
+        cmd = ["make", "-s", "bxcan-test", "BXCAN_WARN=-std=c11"]
+        first = subprocess.run(cmd, cwd=tree, env=env, capture_output=True, text=True, timeout=300)
+        if first.returncode != 0:
+            raise SystemExit("the tests fail without a planted bug:\n" + first.stdout[-2000:] + first.stderr[-2000:])
+        for name, file, a, b in todo:
+            path = tree / file
+            good = path.read_text()
+            if good.count(a) != 1:
+                raise SystemExit(f"{name}: text found {good.count(a)} times in {file}")
+            path.write_text(good.replace(a, b))
+            try:
+                p = subprocess.run(cmd, cwd=tree, env=env, capture_output=True, text=True, timeout=60)
+                out = p.stdout + p.stderr
+                failed = re.findall(r"^FAIL (\w+)", p.stdout, re.M)
+                if p.returncode != 0 and not failed and "Sanitizer" not in out and "runtime error" not in out:
+                    raise SystemExit(f"{name}: did not build or crashed oddly:\n{out[-2000:]}")
+                how = "sanitizer" if p.returncode != 0 and not failed else ", ".join(failed)
+            except subprocess.TimeoutExpired:
+                how = "tests hang"
+            path.write_text(good)
+            print(f"{'caught' if how else 'MISSED':7} {name}: {how}", flush=True)
+            if not how:
+                missed.append(name)
+    print(f"\nbxcan-mutants: {len(todo) - len(missed)} of {len(todo)} planted bugs caught")
+    return 1 if missed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
