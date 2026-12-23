@@ -492,6 +492,24 @@ static void test_recover_shortcut_needs_a_quiet_bus(void) {
     CHECK(can_bus_request_recovery(&bus, 7) == CL_ERR_ARG);
 }
 
+/* Node 0 waits with a frame queued and comes back first, so the shortcut for node 1
+ * stops there: the bus is no longer quiet. */
+static void test_recover_stops_when_another_node_comes_back(void) {
+    static can_bus_t bus;
+    REQUIRE(bus_off_setup(&bus, true));
+    can_frame_t f = mk(0x200, 8, 0);
+    REQUIRE(can_bus_send(&bus, 1, &f) == CL_OK);
+    can_bus_inject_bit_flip(&bus, 30, 32);
+    REQUIRE(can_bus_run(&bus, 32) == 32 && bus.node[1].state == CAN_NODE_BUS_OFF);
+    bus.node[1].tx_count = 0U;
+    REQUIRE(can_bus_request_recovery(&bus, 0) == CL_OK);
+    const uint64_t back = bus.now_ns + (uint64_t)128 * 11 * 2000;
+    REQUIRE(can_bus_idle_until(&bus, bus.now_ns + (uint64_t)11 * 2000) == CL_OK);
+    CHECK(can_bus_recover(&bus, 1) == CL_AGAIN);
+    CHECK(bus.now_ns == back && bus.node[0].state == CAN_NODE_ACTIVE);
+    CHECK(bus.node[1].state == CAN_NODE_BUS_OFF && bus.node[1].recovery_count == 127);
+}
+
 /* Rule 8. Five senders go bus-off one after another: a receiver collects 160 errors. */
 static void test_passive_receiver_drops_to_127_on_success(void) {
     static can_bus_t bus;
@@ -518,6 +536,7 @@ void run_can_bus_tests(void) {
     RUN(test_damaged_frames_count_towards_recovery);
     RUN(test_recovery_with_a_frame_waiting);
     RUN(test_recover_shortcut_needs_a_quiet_bus);
+    RUN(test_recover_stops_when_another_node_comes_back);
     RUN(test_passive_receiver_drops_to_127_on_success);
     RUN(test_basic_delivery_and_time);
     RUN(test_arbitration_lowest_id_wins);

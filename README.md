@@ -215,11 +215,11 @@ How it works, step by step: [EXPLAIN.md](EXPLAIN.md#a-firmware-update-that-survi
 
 ## How it is checked
 
-All of this ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppcheck 2.19. Details and exact numbers in [docs/QA.md](docs/QA.md).
+These ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppcheck 2.19, except the unit tests and the mutation check, which are from 23 Dec. The line coverage figure was measured before the bus-off recovery code and has not been measured again. Details and exact numbers in [docs/QA.md](docs/QA.md).
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 113 tests, 43,052 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 114 tests, 43,060 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
