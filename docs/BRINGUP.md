@@ -26,7 +26,7 @@ The same on both boards. Use the names printed on the Nucleo.
 | D14 (PB9, CAN1_TX) | CAN TX |
 | D15 (PB8, CAN1_RX) | CAN RX |
 
-Between the two transceivers: CANH to CANH, CANL to CANL, and GND to GND.
+Between the two transceivers: CANH to CANH and CANL to CANL. Then join a spare GND pin of one Nucleo to a spare GND pin of the other.
 
 ## Build and flash
 
@@ -45,6 +45,8 @@ make nucleo-flash-ecu SERIAL=<first serial>
 make nucleo-flash-tester SERIAL=<second serial>
 ```
 
+The build was not tried with the Mac compiler. If it stops on a warning, keep the message.
+
 A Nucleo takes its 8 MHz from the programmer chip, so these targets build with `BOARD_HSE_BYPASS`.
 
 ## 30-minute checklist
@@ -55,7 +57,7 @@ A Nucleo takes its 8 MHz from the programmer chip, so these targets build with `
 | 5 to 10 | Plug in, `st-info --probe` | two programmers | try another cable; many only charge |
 | 10 to 15 | Flash the ECU, then the tester | both say the write was verified | flash one board at a time, with `SERIAL=` |
 | 15 to 18 | `ls /dev/cu.usbmodem*`, then `screen <tester port> 115200`, and press the black button on the ECU, then on the tester | `tester`, `prescaler 1`, `ts1 13`, `ts2 2`, `can up` | `FAIL no crystal`: your Nucleo revision does not pass the 8 MHz on; see UM1724, "OSC clock" |
-| 18 to 25 | Read the run | `echo ok` 9 times, `ecu_foreign 0`, later `ecu_overruns` above 0, one more `echo ok`, `DONE` | no echo: swap nothing yet, check TX goes to TX, then CANH and CANL, then ground |
+| 18 to 25 | Read the run | `echo ok` 9 times, `ecu_foreign 0`, later `ecu_overruns` above 0, one more `echo ok`, `DONE` | no echo: check D14 to CAN TX and D15 to CAN RX (`can up` prints even with a loose RX wire), then CANH and CANL, then ground. Nothing at all, or `ecu`: use the other serial port |
 | 25 to 30 | Save the whole terminal text, a photo of the wiring and the commit hash (`git rev-parse HEAD`) | you have proof | |
 
 `FAIL bxcan_init, minus 8` is a timeout: usually the RX wire or the transceiver.
