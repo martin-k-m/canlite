@@ -4,7 +4,8 @@
  *   - a node that sends 1 but reads 0 inside the arbitration field has lost,
  *   - a receiver that decodes the frame correctly pulls the ACK slot dominant,
  *   - errors raise the transmit and receive error counters (TEC and REC), which
- *     move a node between error-active, error-passive and bus-off.
+ *     move a node between error-active, error-passive and bus-off,
+ *   - a bus-off node comes back only after 128 groups of 11 recessive bits.
  * Time is counted in nanoseconds at one fixed bit rate.
  * Not modelled: bit timing and sample points, the data-phase speed-up of FD,
  * error frames on the wire, suspend-transmission time. See docs/LIMITS.md.
@@ -50,6 +51,9 @@ typedef struct {
     bool listen_only;    /* receives, never acknowledges, never sends */
     bool tx_by_priority; /* send queue order: false = first in first out, true = by id */
     can_node_state_t state;
+    bool recovering;         /* bus-off and counting towards recovery */
+    uint16_t recovery_count; /* groups of 11 recessive bits seen so far, of 128 */
+    uint64_t recovery_ns;    /* idle time seen since the last full group */
     uint16_t tec;
     uint16_t rec;
     can_frame_t txq[CAN_NODE_TXQ];
@@ -93,7 +97,8 @@ cl_status_t can_bus_recv(can_bus_t *bus, int node, can_frame_t *out);
 cl_status_t can_bus_set_tx_priority(can_bus_t *bus, int node, bool by_priority);
 
 /* Let an idle bus wait until time t_ns. CL_ERR_STATE if a node that may send still has
- * a frame queued, CL_ERR_RANGE if t_ns is in the past. */
+ * a frame queued, CL_ERR_RANGE if t_ns is in the past. CL_AGAIN if a node with queued
+ * frames finished bus-off recovery before t_ns: time stops there, so it can send. */
 cl_status_t can_bus_idle_until(can_bus_t *bus, uint64_t t_ns);
 
 /* Play one frame slot (one attempt, success or not). false if nobody had
@@ -104,7 +109,18 @@ uint32_t can_bus_run(can_bus_t *bus, uint32_t max_steps);
 
 /* Fault injection: flip wire bit number bit_index in the next `count` frames. */
 void can_bus_inject_bit_flip(can_bus_t *bus, size_t bit_index, uint32_t count);
-/* Leave bus-off: costs 128 * 11 bit times, as the spec's recovery sequence does. */
+/* Ask a bus-off node to recover. It stays bus-off until it has seen 11 recessive bits
+ * in a row 128 times (CAN 2.0 Part A, fault confinement rule 12). Every frame slot on
+ * the bus, good or damaged, gives one such group at its end (delimiter, end of frame
+ * and intermission). Idle time gives one group per 11 bits. Time only passes through
+ * can_bus_step() and can_bus_idle_until(). CL_ERR_STATE if the node is not bus-off,
+ * CL_ERR_BUSY if it was already asked. */
+cl_status_t can_bus_request_recovery(can_bus_t *bus, int node);
+
+/* Shortcut for a quiet bus: request recovery and let idle time pass until the node is
+ * back (128 * 11 bit times if nothing was counted before). CL_ERR_STATE if the node is
+ * not bus-off or another node has a frame queued: use can_bus_request_recovery() then.
+ * CL_AGAIN if another recovering node with queued frames came back first. */
 cl_status_t can_bus_recover(can_bus_t *bus, int node);
 
 /* Format an event as one candump -L style line (no newline), e.g.

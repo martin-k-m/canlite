@@ -5,6 +5,7 @@
 #   make nomalloc    prove the library never links malloc, free or friends
 #   make fuzz-replay run the recorded fuzz corpus through the decoder
 #   make fuzz        libFuzzer (needs clang) for 60 seconds
+#   make busoff-check  bus-off recovery times against a model written from the spec
 #   make rta         CAN response time bounds against the simulated bus
 #   make boot-check  cut the power at every step of a firmware update
 #   make examples    build the demo programs
@@ -159,6 +160,15 @@ rta: $(BUILD)/can_sched_sim
 
 rta-figure:
 	python3 tools/can_rta_figure.py docs/can-rta.json docs/can-rta.svg
+
+# --- bus-off recovery against a second model in Python -------------------
+
+$(BUILD)/can_busoff_sim: tools/can_busoff_sim.c $(BUILD)/libcanlite.a
+	$(CC) $(WARN) $(INC) -O2 -g $< $(BUILD)/libcanlite.a -o $@
+
+.PHONY: busoff-check
+busoff-check: $(BUILD)/can_busoff_sim
+	python3 tools/can_busoff_check.py
 
 # --- firmware update: cut the power everywhere (Python 3, no packages) ---
 

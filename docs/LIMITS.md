@@ -12,7 +12,8 @@
 - A node's send queue is first in, first out unless `can_bus_set_tx_priority` is called. Then the frame that would win arbitration goes first. A real controller has a few transmit buffers and its own rules, and the driver decides what goes in them.
 - No bit rate switch in time: a frame is simulated at one bit rate. A frame with BRS set takes the same time as one without.
 - No bit timing, sample point, synchronisation, propagation delay or transceiver model.
-- Error frames are not put on the wire as bits. A damaged frame just costs roughly the time of the bits played plus a few bit times, and the error counters follow the usual rules (+8 / +1 / -1). The finer rules (for example the error-passive suspend time, or REC being set to 119 to 127 after a success above 127) are not modelled.
+- Error frames are not put on the wire as bits. A damaged frame just costs roughly the time of the bits played plus a few bit times, and the error counters follow the usual rules (+8 / +1 / -1). Some finer rules are not modelled: the error-passive suspend time, and the extra penalties for bit errors inside an error flag or for a long dominant run after one. After a success, a REC above 127 is set to 127 (the specification allows 119 to 127).
+- Bus-off recovery counts one group of 11 recessive bits for every frame slot, good or damaged, and one per 11 idle bits. For damaged frames this assumes a well formed error delimiter and intermission, which the simulator does not put on the wire. The Python check (`make busoff-check`) plays good frames only. Nothing was compared with a real controller, and controllers differ in when software may ask for recovery.
 - The decoder is strict: DLC 9 to 15 in a classic frame is refused here although real controllers accept it and treat it as 8. This was looked at again on 22 Dec and kept on purpose: the fuzz test requires that every accepted bit string is the one canonical encoding of its frame, and accepting DLC 9 to 15 would break that property.
 - Remote frames exist for classic CAN only. There is no error-frame or overload-frame generator.
 - Up to 8 nodes, and every node accepts every frame (no acceptance filters). Filter on the id in your own code.
@@ -20,7 +21,8 @@
 ## CAN response times
 
 - The bound and the simulation agree about a model, not about a real network. Nothing was compared with a real bus.
-- No errors: a damaged frame and its repeat are not in the bound. A run with a bus error stops with a failure.
+- Errors are a count you choose ("at most k per busy period"), not a rate. Nothing here says how many a real bus will see. `make rta` itself runs without errors; the error bound is checked by `tests/test_can_rta_errors.py`.
+- The simulator does not model error frames. For a damaged attempt the test harness adds the 31 bit times itself, and it damages only whole attempts, so the whole frame is always lost (the worst place for an error). Bus-off and error-passive delays are not in the bound, so `errors_tolerated` never says more than 15 (from error counters at 0), and `response_bound` with more errors than that on one sender is not covered.
 - Classic data frames only. No remote frames, no CAN-FD.
 - Every node must offer its most urgent queued frame first, and a new urgent frame must be able to replace a waiting one. The bound does not hold for first in, first out queues.
 - Frames start only when the bus is idle, and all nodes see the same time. The bound keeps one bit time for nodes that disagree about the start. The simulator does not play that case, so that part of the margin is not tested.

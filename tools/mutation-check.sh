@@ -47,6 +47,14 @@ flash-fast-read-without-dummy|models/flash_model.c|f->state = FM_FAST_DUMMY; /* 
 flash-power-down-ignored|models/flash_model.c|f->powered_down = true;|f->powered_down = false;
 flash-block32-erases-64k|models/flash_model.c|? FLASH_BLOCK32 : FLASH_BLOCK64;|? FLASH_BLOCK64 : FLASH_BLOCK64;
 i2c-bus-clear-ten-pulses|src/i2c.c|m->bit >= 9U|m->bit >= 10U
+busoff-127-groups|src/can_bus.c|#define RECOVERY_GROUPS 128U|#define RECOVERY_GROUPS 127U
+busoff-10-bit-groups|src/can_bus.c|#define RECOVERY_GROUP_BITS 11U|#define RECOVERY_GROUP_BITS 10U
+busoff-short-run-kept|src/can_bus.c|n->recovery_ns = 0U;\n        n->recovery_count++;|n->recovery_count++;
+busoff-split-idle-lost|src/can_bus.c|n->recovery_ns = total % group;|n->recovery_ns = 0U;
+busoff-frames-not-counted|src/can_bus.c|    recovery_frame_slot(bus);\n    return true;|    return true;
+busoff-recover-on-busy-bus|src/can_bus.c|other->tx_count > 0U) {|other->tx_count > 0U \&\& 0) {
+busoff-waiting-frame-skipped|src/can_bus.c|if (frames_waiting \&\& bus->now_ns < t_ns) {|if (frames_waiting \&\& 0) {
+rec-not-capped|src/can_bus.c|nd->rec = 127U;|nd->rec--;
 i2c-bus-clear-no-stop|src/i2c.c|m->state = I2C_M_STOP_SDA; /* SDA is free: finish with a STOP */|master_finish(m, CL_OK);
 '
 
@@ -70,7 +78,8 @@ printf '%s\n' "$MUTANTS" | while IFS='|' read -r name file find repl; do
 import os, sys
 p = sys.argv[1]
 s = open(p).read()
-a, b = os.environ["FIND"], os.environ["REPL"]
+# \n in a table entry stands for a new line
+a, b = (os.environ[k].replace("\\n", "\n") for k in ("FIND", "REPL"))
 if s.count(a) != 1:
     sys.stderr.write("  mutation text found %d times (want 1): %s\n" % (s.count(a), a))
     sys.exit(1)

@@ -49,7 +49,7 @@ Where to look: `enc_bit` (stuffing), `dec_bit` and `dec_skip_stuff` (destuffing,
 
 Then every receiver runs the real `can_decode_bits` on what it heard. If any receiver sees an error, all senders pay 8 on TEC and receivers pay 1 on REC, and the frame stays in the queue to be sent again. If nobody acknowledged, that is an ACK error: it also costs 8, except for a node that is already error-passive (the real rule, which is why a lone node never reaches bus-off from ACK errors alone). If it worked, the frame is delivered to every receiver, TEC and REC go down by 1.
 
-`can_bus_inject_bit_flip` is the fault injector: it flips one wire bit in the next N frames. That is how the demo reaches bus-off. `can_bus_recover` costs 128 times 11 bit times, as the spec's recovery sequence does.
+`can_bus_inject_bit_flip` is the fault injector: it flips one wire bit in the next N frames. That is how the demo reaches bus-off. A bus-off node comes back only after it has seen 11 recessive bits in a row 128 times. `can_bus_request_recovery` starts that count while the bus keeps running: each frame ends with exactly one such group (ACK delimiter, 7 bits of end of frame, 3 of intermission), so on a bus with no idle time it takes 128 frames, not 128 times 11 bit times. `can_bus_recover` is the shortcut for a quiet bus. `make busoff-check` compares the times with a second model in Python that walks the wire bit by bit.
 
 ### `src/isotp.c`: long messages over CAN
 
@@ -120,6 +120,10 @@ Files: `tools/can_rta.py` (the maths, about 100 lines), `tools/can_rta_check.py`
 **How it is tested.** For each random set the bus plays the critical instant: a long less urgent frame starts, 1 ns later everything else is queued at once. It also plays random start times. No response may be above its bound. Then the same data is compared with five copies of the analysis that have a bug in them.
 
 **What had to be added to the simulator.** Three things were already there: arbitration bit by bit, exact stuff bits, 3 bits between frames. Two were missing: idle time (`can_bus_idle_until`), and a send queue ordered by priority (`can_bus_set_tx_priority`).
+
+### When the bus has errors
+
+If any node sees a damaged frame it sends an error frame, and the sender sends the frame again. So one error costs a message up to 31 bit times of signalling plus one repeat of the longest frame that goes before it, or its own. Nothing of lower priority counts: it loses arbitration to us the next time round. For k errors the bound adds that cost k times, both to the busy period and to the wait of every instance. Turned round, it answers the design question: how many errors can this message take and still be on time?
 
 ## A firmware update that survives power loss
 

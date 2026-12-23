@@ -18,7 +18,7 @@ Both run on simulated buses and logs, not on hardware.
 | Part | What it does | Where |
 |---|---|---|
 | CAN frames | Classic and FD-style frames, DLC table, CRC-15/17/21, bit stuffing, a bit-level encoder and a strict decoder | `src/can.c` |
-| CAN bus simulator | Several nodes on one wire: wired-AND arbitration, ACK, error counters (TEC/REC), error-passive, bus-off and recovery, bit-flip fault injection | `src/can_bus.c` |
+| CAN bus simulator | Several nodes on one wire: wired-AND arbitration, ACK, error counters (TEC/REC), error-passive, bus-off and recovery on a live bus, bit-flip fault injection | `src/can_bus.c` |
 | ISO-TP-lite | ISO 15765-2 style transport: single, first, consecutive and flow-control frames, block size, STmin, timeouts, classic 8-byte and FD frame sizes | `src/isotp.c` |
 | I2C bus model | Open-drain SDA and SCL with a clock, master and slave state machines, ACK/NACK, repeated START, clock stretching, two-master arbitration, a protocol monitor | `src/i2c.c` |
 | SPI bus model | All four modes, chip select per slave, full duplex, edge-accurate sampling | `src/spi.c` |
@@ -43,7 +43,7 @@ build/sensor_demo && build/waveforms i2c # I2C temperature sensor firmware loop 
 tools/vcan_demo.sh    # ISO-TP against the Linux kernel's ISO-TP on vcan0 (no root needed)
 ```
 
-More: `make rta` (CAN response time bounds against the bus), `make boot-check` (power cuts during a firmware update), `make lint` (cppcheck, clang-tidy, clang-format), `make fuzz-replay`, `make fuzz` (libFuzzer, needs clang), `make coverage`, `make nomalloc`, `make mutation`.
+More: `make rta` (CAN response time bounds against the bus), `make busoff-check` (bus-off recovery times against a second model), `make boot-check` (power cuts during a firmware update), `make lint` (cppcheck, clang-tidy, clang-format), `make fuzz-replay`, `make fuzz` (libFuzzer, needs clang), `make coverage`, `make nomalloc`, `make mutation`.
 
 ## What you will see
 
@@ -149,7 +149,7 @@ and, saved to a file (`build/sensor_demo trace.txt`), what a logic analyser's I2
 ![Timeline of a three-message example, and how close the simulation gets to the bound](docs/can-rta.svg)
 
 ```sh
-make rta-test    # 9 tests, about a second
+make rta-test    # 17 tests, a few seconds
 make rta         # 2,000 random sets (Python 3, no packages)
 make rta RTA_SETS=5000 RTA_OUT=docs/can-rta.json && make rta-figure    # the numbers and the figure here
 ```
@@ -180,7 +180,17 @@ Read the zeros. Random start times never found the first-instance bug: random te
 
 **The bound needs priority queues.** It assumes that every node offers its most urgent frame first. With plain first in, first out queues in the nodes, 4,345 of the 5,000 sets had a response above the bound.
 
-Not covered: bus errors and retransmission, CAN-FD, remote frames, real controllers. See [docs/LIMITS.md](docs/LIMITS.md).
+**With bus errors.** A damaged frame costs an error frame and then the frame again. `response_bound(..., errors=k)` adds k times (31 bit times plus the longest frame of equal or higher priority), and `errors_tolerated(...)` says how many errors a message can take before it misses its deadline, up to 15. It stops there because the errors may all hit one sender: the 16th makes it error-passive, which adds a wait the bound does not have, and the 32nd takes it to bus-off. `response_bound` with more than 15 errors on one sender is not covered either. `RTA_ERROR_SETS=2000 make rta-test` damages 1 to 4 frames in the worst-case releases on the simulated bus:
+
+| Measured, 23 Dec 2026 | Result |
+|---|---|
+| Size of the run | 2,000 message sets, 16,885 messages, 60,736 runs |
+| Responses above the bound with errors | 0 |
+| Messages seen above the error-free bound | all 16,885 |
+
+The simulator has no error frames, so the harness adds the 31 bit times itself.
+
+Not covered: error rates, CAN-FD, remote frames, real controllers. See [docs/LIMITS.md](docs/LIMITS.md).
 
 ## Firmware update that survives power loss
 
@@ -216,17 +226,17 @@ How it works, step by step: [EXPLAIN.md](EXPLAIN.md#a-firmware-update-that-survi
 
 ## How it is checked
 
-All of this ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppcheck 2.19. Details and exact numbers in [docs/QA.md](docs/QA.md).
+These ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppcheck 2.19, except the unit tests and the mutation check, which are from 23 Dec. The line coverage figure was measured before the bus-off recovery code and has not been measured again. Details and exact numbers in [docs/QA.md](docs/QA.md).
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 107 tests, 42,726 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 114 tests, 43,060 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
 | Line coverage | `make coverage` | 95.7% of 2,176 library lines |
 | Fuzzing the CAN decoder | `make fuzz-replay`, `make fuzz` | 122 recorded corpus files and 200,000 seeded inputs replayed; libFuzzer ran 1.6 million inputs in 46 seconds; no finding |
-| Mutation check | `make mutation` | 30 hand-made bugs, all caught by the unit tests |
+| Mutation check | `make mutation` | 38 hand-made bugs, all caught by the unit tests |
 | Real-kernel interop | `tools/vcan_demo.sh` | 22 ISO-TP runs against the Linux kernel's ISO-TP, both directions, classic and 64-byte frames: all pass |
 
 Two honest notes on those numbers. The mutation check uses bugs I chose, so it shows the tests notice these mistakes, nothing more. And one real bug was found along the way: AddressSanitizer caught a buffer overflow in the flash driver (a 260-byte page program was reading its answer into a 68-byte buffer) while the driver tests were being written. It is fixed, and the test stays.
