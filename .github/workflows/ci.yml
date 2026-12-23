@@ -80,6 +80,8 @@ jobs:
         run: make bxcan-test bxcan-mutants
       - name: Receive ring under ThreadSanitizer
         run: sudo sysctl -w vm.mmap_rnd_bits=28 && make bxcan-ring
+      - name: The firmware for Nucleo boards builds (not run on one)
+        run: make nucleo-fw
       - name: Get Renode (pinned release, checked by SHA-256)
         run: tools/fetch-renode.sh
       - name: Two boards on one CAN bus in Renode, then planted bugs
