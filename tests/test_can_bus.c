@@ -294,6 +294,83 @@ static void test_event_format_variants(void) {
     CHECK(can_event_format(NULL, "can0", buf, sizeof(buf)) == 0);
 }
 
+/* The order in which a priority queue sends must be the order the wire picks when the
+ * same frames sit in separate nodes. Standard, extended and remote frames mixed. */
+static void test_priority_queue_matches_the_wire(void) {
+    static const uint32_t ids[7] = {0x300, 0x100U << 18U, 0x100, 0x0FF, 0x7FF, 0x100, 0x40001};
+    static const uint8_t flags[7] = {0, CAN_FLAG_EXT, CAN_FLAG_RTR, 0, 0, 0, CAN_FLAG_EXT};
+    static const int want[7] = {6, 3, 5, 2, 1, 0, 4};
+    can_bus_t one;
+    can_bus_t many;
+    log_t log_one = {.n = 0};
+    log_t log_many = {.n = 0};
+    REQUIRE(can_bus_init(&one, 500000) == CL_OK && can_bus_init(&many, 500000) == CL_OK);
+    can_bus_set_event_sink(&one, sink, &log_one);
+    can_bus_set_event_sink(&many, sink, &log_many);
+    REQUIRE(can_bus_add_node(&one, false) == 0);
+    REQUIRE(can_bus_add_node(&one, false) == 1);
+    CHECK(can_bus_set_tx_priority(&one, 0, true) == CL_OK);
+    CHECK(can_bus_set_tx_priority(&one, 5, true) == CL_ERR_ARG);
+    for (int i = 0; i < 7; i++) {
+        can_frame_t f = mk(ids[i], 2, (uint8_t)i);
+        f.flags = flags[i];
+        const int node = can_bus_add_node(&many, false);
+        CHECK(can_bus_send(&one, 0, &f) == CL_OK);
+        CHECK(can_bus_send(&many, node, &f) == CL_OK);
+    }
+    CHECK(can_bus_set_tx_priority(&one, 0, false) == CL_ERR_STATE);
+    CHECK(can_bus_run(&one, 20) == 7 && can_bus_run(&many, 20) == 7);
+    REQUIRE(log_one.n == 7 && log_many.n == 7);
+    for (unsigned i = 0; i < 7U; i++) {
+        CHECK(log_many.ev[i].node == want[i]);
+        CHECK(can_frame_equal(&log_one.ev[i].frame, &log_many.ev[i].frame));
+    }
+}
+
+/* Same id: oldest first. A late urgent frame overtakes, also when the ring wraps. */
+static void test_priority_queue_is_stable_and_wraps(void) {
+    can_bus_t bus;
+    log_t log = {.n = 0};
+    REQUIRE(can_bus_init(&bus, 500000) == CL_OK);
+    can_bus_set_event_sink(&bus, sink, &log);
+    REQUIRE(can_bus_add_node(&bus, false) == 0);
+    REQUIRE(can_bus_add_node(&bus, false) == 1);
+    REQUIRE(can_bus_set_tx_priority(&bus, 0, true) == CL_OK);
+    for (uint8_t i = 0; i < 6U; i++) {
+        can_frame_t f = mk(0x200, 1, i);
+        CHECK(can_bus_send(&bus, 0, &f) == CL_OK);
+    }
+    CHECK(can_bus_run(&bus, 4) == 4);
+    for (uint8_t i = 6; i < 11U; i++) {
+        can_frame_t f = mk(0x200, 1, i);
+        CHECK(can_bus_send(&bus, 0, &f) == CL_OK);
+    }
+    can_frame_t urgent = mk(0x001, 1, 99);
+    CHECK(can_bus_send(&bus, 0, &urgent) == CL_OK);
+    CHECK(can_bus_send(&bus, 0, &urgent) == CL_ERR_BUSY);
+    CHECK(can_bus_run(&bus, 20) == 8);
+    REQUIRE(log.n == 12);
+    CHECK(log.ev[4].frame.id == 0x001);
+    for (unsigned i = 0; i < 11U; i++) {
+        CHECK(log.ev[i < 4U ? i : i + 1U].frame.data[0] == i);
+    }
+}
+
+static void test_idle_until(void) {
+    can_bus_t bus;
+    REQUIRE(can_bus_init(&bus, 500000) == CL_OK);
+    REQUIRE(can_bus_add_node(&bus, false) == 0);
+    REQUIRE(can_bus_add_node(&bus, false) == 1);
+    CHECK(can_bus_idle_until(NULL, 5) == CL_ERR_ARG);
+    CHECK(can_bus_idle_until(&bus, 5000) == CL_OK);
+    CHECK(bus.now_ns == 5000);
+    CHECK(can_bus_idle_until(&bus, 4999) == CL_ERR_RANGE);
+    can_frame_t f = mk(0x10, 0, 0);
+    CHECK(can_bus_send(&bus, 0, &f) == CL_OK);
+    CHECK(can_bus_idle_until(&bus, 9000) == CL_ERR_STATE);
+    CHECK(bus.now_ns == 5000);
+}
+
 void run_can_bus_tests(void) {
     RUN(test_basic_delivery_and_time);
     RUN(test_arbitration_lowest_id_wins);
@@ -305,4 +382,7 @@ void run_can_bus_tests(void) {
     RUN(test_queue_limits);
     RUN(test_fd_frames_on_the_bus);
     RUN(test_event_format_variants);
+    RUN(test_priority_queue_matches_the_wire);
+    RUN(test_priority_queue_is_stable_and_wraps);
+    RUN(test_idle_until);
 }

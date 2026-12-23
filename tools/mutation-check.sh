@@ -27,6 +27,8 @@ fd-crc-width-boundary|src/can.c|(f.len <= 16U) ? 17U : 21U);|(f.len < 16U) ? 17U
 stuff-bit-after-crc-ignored|src/can.c|TRY(dec_skip_stuff(&d)); /* a stuff bit may follow the last CRC bit */|(void)0;
 bus-tec-step-wrong|src/can_bus.c|n->tec = (uint16_t)(n->tec + 8U);|n->tec = (uint16_t)(n->tec + 7U);
 bus-arbitration-never-lost|src/can_bus.c|if (b == 1U && wire == 0U) {|if (b == 1U && wire == 0U && t > 100U) {
+bus-priority-queue-reversed|src/can_bus.c|if (arb_key(before) <= arb_key(f)) {|if (arb_key(before) >= arb_key(f)) {
+bus-idle-ignores-queued-frames|src/can_bus.c|n->state != CAN_NODE_BUS_OFF \&\& n->tx_count > 0U) {|n->state != CAN_NODE_BUS_OFF \&\& 0) {
 isotp-sequence-number-wrong|src/isotp.c|it->tx_sn = (uint8_t)((it->tx_sn + 1U) & 0x0FU);|it->tx_sn = (uint8_t)((it->tx_sn + 1U) \& 0x07U);
 isotp-block-size-ignored|src/isotp.c|if (it->tx_bs != 0U) {|if (it->tx_bs != 0U \&\& 0) {
 isotp-stmin-ignored|src/isotp.c|it->tx_next_ms = now_ms + it->tx_stmin_ms;|it->tx_next_ms = now_ms;

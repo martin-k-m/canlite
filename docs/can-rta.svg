@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 760" width="1000" height="760" font-family="Helvetica, Arial, sans-serif">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#666666"/></marker></defs>
+<rect width="1000" height="760" fill="white"/>
+<text x="20.0" y="32.0" font-size="18" fill="#1a1a1a" text-anchor="start" font-weight="bold">Three messages on the simulated CAN bus: the second C waits longer than the first</text>
+<text x="20.0" y="54.0" font-size="14" fill="#666666" text-anchor="start" font-weight="normal">125 kbit/s, 122-bit frames, all queued at 0. A is the most urgent, C the least.</text>
+<rect x="60.0" y="110" width="128.6" height="44" fill="#9fb8d3" stroke="white" stroke-width="2"/>
+<text x="124.3" y="139.0" font-size="18" fill="#1a1a1a" text-anchor="middle" font-weight="bold">A</text>
+<rect x="188.6" y="110" width="128.6" height="44" fill="#d5dce4" stroke="white" stroke-width="2"/>
+<text x="252.9" y="139.0" font-size="18" fill="#1a1a1a" text-anchor="middle" font-weight="bold">B</text>
+<rect x="317.1" y="110" width="128.6" height="44" fill="#c8553d" stroke="white" stroke-width="2"/>
+<text x="381.4" y="139.0" font-size="18" fill="white" text-anchor="middle" font-weight="bold">C</text>
+<rect x="445.7" y="110" width="128.6" height="44" fill="#9fb8d3" stroke="white" stroke-width="2"/>
+<text x="510.0" y="139.0" font-size="18" fill="#1a1a1a" text-anchor="middle" font-weight="bold">A</text>
+<rect x="574.3" y="110" width="128.6" height="44" fill="#d5dce4" stroke="white" stroke-width="2"/>
+<text x="638.6" y="139.0" font-size="18" fill="#1a1a1a" text-anchor="middle" font-weight="bold">B</text>
+<rect x="702.9" y="110" width="128.6" height="44" fill="#9fb8d3" stroke="white" stroke-width="2"/>
+<text x="767.1" y="139.0" font-size="18" fill="#1a1a1a" text-anchor="middle" font-weight="bold">A</text>
+<rect x="831.4" y="110" width="128.6" height="44" fill="#c8553d" stroke="white" stroke-width="2"/>
+<text x="895.7" y="139.0" font-size="18" fill="white" text-anchor="middle" font-weight="bold">C</text>
+<line x1="381.4" y1="88.0" x2="381.4" y2="107.0" stroke="#666666" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="381.4" y="83.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">A queued</text>
+<line x1="702.9" y1="88.0" x2="702.9" y2="107.0" stroke="#666666" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="702.9" y="83.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">A queued</text>
+<line x1="510.0" y1="88.0" x2="510.0" y2="107.0" stroke="#666666" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="510.0" y="83.0" font-size="13" fill="#666666" text-anchor="middle" font-weight="normal">B, C queued</text>
+<line x1="60.0" y1="184.0" x2="445.7" y2="184.0" stroke="#c8553d" stroke-width="3" />
+<line x1="60.0" y1="177.0" x2="60.0" y2="191.0" stroke="#c8553d" stroke-width="3" />
+<line x1="445.7" y1="177.0" x2="445.7" y2="191.0" stroke="#c8553d" stroke-width="3" />
+<text x="252.9" y="206.0" font-size="15" fill="#1a1a1a" text-anchor="middle" font-weight="normal">C number 1: 2.928 ms</text>
+<line x1="510.0" y1="184.0" x2="960.0" y2="184.0" stroke="#c8553d" stroke-width="3" />
+<line x1="510.0" y1="177.0" x2="510.0" y2="191.0" stroke="#c8553d" stroke-width="3" />
+<line x1="960.0" y1="177.0" x2="960.0" y2="191.0" stroke="#c8553d" stroke-width="3" />
+<text x="735.0" y="206.0" font-size="15" fill="#1a1a1a" text-anchor="middle" font-weight="normal">C number 2: 3.416 ms</text>
+<text x="20.0" y="240.0" font-size="15" fill="#1a1a1a" text-anchor="start" font-weight="normal">Bound for C from the first instance only: 3.000 ms, too low. Corrected bound: 3.584 ms. Both assume the longest frame (125 bits).</text>
+<text x="20.0" y="300.0" font-size="18" fill="#1a1a1a" text-anchor="start" font-weight="bold">How close the simulation gets to the bound</text>
+<text x="20.0" y="322.0" font-size="14" fill="#666666" text-anchor="start" font-weight="normal">5,000 random message sets, 42,213 messages, 3,268,983 frames. No response passed its bound.</text>
+<text x="40.0" y="352.0" font-size="14" fill="#666666" text-anchor="start" font-weight="normal">Share of messages at or below</text>
+<line x1="90.0" y1="370.0" x2="90.0" y2="690.0" stroke="#dddddd" stroke-width="1" />
+<text x="90.0" y="712.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="normal">0 %</text>
+<line x1="90.0" y1="690.0" x2="960.0" y2="690.0" stroke="#dddddd" stroke-width="1" />
+<text x="80.0" y="695.0" font-size="14" fill="#666666" text-anchor="end" font-weight="normal">0 %</text>
+<line x1="264.0" y1="370.0" x2="264.0" y2="690.0" stroke="#dddddd" stroke-width="1" />
+<text x="264.0" y="712.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="normal">20 %</text>
+<line x1="90.0" y1="626.0" x2="960.0" y2="626.0" stroke="#dddddd" stroke-width="1" />
+<text x="80.0" y="631.0" font-size="14" fill="#666666" text-anchor="end" font-weight="normal">20 %</text>
+<line x1="438.0" y1="370.0" x2="438.0" y2="690.0" stroke="#dddddd" stroke-width="1" />
+<text x="438.0" y="712.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="normal">40 %</text>
+<line x1="90.0" y1="562.0" x2="960.0" y2="562.0" stroke="#dddddd" stroke-width="1" />
+<text x="80.0" y="567.0" font-size="14" fill="#666666" text-anchor="end" font-weight="normal">40 %</text>
+<line x1="612.0" y1="370.0" x2="612.0" y2="690.0" stroke="#dddddd" stroke-width="1" />
+<text x="612.0" y="712.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="normal">60 %</text>
+<line x1="90.0" y1="498.0" x2="960.0" y2="498.0" stroke="#dddddd" stroke-width="1" />
+<text x="80.0" y="503.0" font-size="14" fill="#666666" text-anchor="end" font-weight="normal">60 %</text>
+<line x1="786.0" y1="370.0" x2="786.0" y2="690.0" stroke="#dddddd" stroke-width="1" />
+<text x="786.0" y="712.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="normal">80 %</text>
+<line x1="90.0" y1="434.0" x2="960.0" y2="434.0" stroke="#dddddd" stroke-width="1" />
+<text x="80.0" y="439.0" font-size="14" fill="#666666" text-anchor="end" font-weight="normal">80 %</text>
+<line x1="960.0" y1="370.0" x2="960.0" y2="690.0" stroke="#dddddd" stroke-width="1" />
+<text x="960.0" y="712.0" font-size="14" fill="#666666" text-anchor="middle" font-weight="normal">100 %</text>
+<line x1="90.0" y1="370.0" x2="960.0" y2="370.0" stroke="#dddddd" stroke-width="1" />
+<text x="80.0" y="375.0" font-size="14" fill="#666666" text-anchor="end" font-weight="normal">100 %</text>
+<text x="525.0" y="738.0" font-size="15" fill="#1a1a1a" text-anchor="middle" font-weight="normal">longest response seen, as a share of the bound</text>
+<polyline points="90.0,690.0 98.7,690.0 107.4,690.0 116.1,690.0 124.8,690.0 133.5,689.9 142.2,689.9 150.9,689.8 159.6,689.6 168.3,689.1 177.0,688.5 185.7,687.8 194.4,686.9 203.1,685.6 211.8,684.5 220.5,682.7 229.2,680.8 237.9,678.8 246.6,676.7 255.3,674.1 264.0,671.5 272.7,668.8 281.4,665.7 290.1,662.6 298.8,658.9 307.5,655.3 316.2,651.5 324.9,647.5 333.6,643.6 342.3,639.1 351.0,634.8 359.7,630.2 368.4,625.4 377.1,620.8 385.8,616.0 394.5,611.2 403.2,606.2 411.9,601.3 420.6,596.1 429.3,590.9 438.0,585.9 446.7,580.9 455.4,575.6 464.1,570.4 472.8,564.9 481.5,559.6 490.2,554.3 498.9,548.9 507.6,543.6 516.3,538.3 525.0,533.1 533.7,527.8 542.4,522.7 551.1,517.1 559.8,511.9 568.5,506.2 577.2,501.3 585.9,496.2 594.6,491.2 603.3,486.6 612.0,481.7 620.7,476.8 629.4,472.3 638.1,467.7 646.8,463.3 655.5,459.6 664.2,455.7 672.9,451.8 681.6,448.0 690.3,444.1 699.0,440.7 707.7,437.4 716.4,434.2 725.1,430.9 733.8,427.3 742.5,424.5 751.2,421.1 759.9,417.6 768.6,413.9 777.3,410.1 786.0,405.7 794.7,401.2 803.4,396.3 812.1,390.8 820.8,384.6 829.5,378.4 838.2,374.3 846.9,372.2 855.6,371.2 864.3,370.7 873.0,370.5 881.7,370.3 890.4,370.2 899.1,370.1 907.8,370.0 916.5,370.0 925.2,370.0 933.9,370.0 942.6,370.0 951.3,370.0 960.0,370.0" fill="none" stroke="#4a78a8" stroke-width="3"/>
+<text x="464.1" y="491.6" font-size="15" fill="#4a78a8" text-anchor="end" font-weight="bold">random start times</text>
+<polyline points="90.0,690.0 98.7,690.0 107.4,690.0 116.1,690.0 124.8,690.0 133.5,690.0 142.2,690.0 150.9,690.0 159.6,690.0 168.3,690.0 177.0,690.0 185.7,690.0 194.4,690.0 203.1,690.0 211.8,690.0 220.5,690.0 229.2,690.0 237.9,690.0 246.6,690.0 255.3,690.0 264.0,690.0 272.7,690.0 281.4,690.0 290.1,690.0 298.8,690.0 307.5,690.0 316.2,690.0 324.9,690.0 333.6,690.0 342.3,690.0 351.0,689.9 359.7,689.9 368.4,689.9 377.1,689.9 385.8,689.8 394.5,689.8 403.2,689.8 411.9,689.7 420.6,689.7 429.3,689.7 438.0,689.7 446.7,689.6 455.4,689.6 464.1,689.5 472.8,689.4 481.5,689.2 490.2,689.1 498.9,689.1 507.6,689.0 516.3,688.8 525.0,688.7 533.7,688.4 542.4,688.0 551.1,687.7 559.8,687.3 568.5,687.0 577.2,686.6 585.9,686.1 594.6,685.6 603.3,685.1 612.0,684.6 620.7,683.9 629.4,683.2 638.1,682.5 646.8,681.8 655.5,681.1 664.2,680.3 672.9,679.3 681.6,678.3 690.3,677.0 699.0,675.9 707.7,674.7 716.4,673.3 725.1,672.0 733.8,670.5 742.5,669.1 751.2,667.6 759.9,665.9 768.6,664.1 777.3,662.0 786.0,659.7 794.7,657.4 803.4,654.8 812.1,651.9 820.8,649.0 829.5,645.9 838.2,642.5 846.9,639.2 855.6,635.6 864.3,632.1 873.0,628.2 881.7,622.9 890.4,606.9 899.1,574.4 907.8,521.3 916.5,456.0 925.2,414.8 933.9,389.3 942.6,376.3 951.3,371.2 960.0,370.0" fill="none" stroke="#c8553d" stroke-width="3"/>
+<text x="820.8" y="562.0" font-size="15" fill="#c8553d" text-anchor="end" font-weight="bold">worst-case release</text>
+<polyline points="90.0,690.0 98.7,690.0 107.4,690.0 116.1,690.0 124.8,690.0 133.5,690.0 142.2,690.0 150.9,690.0 159.6,690.0 168.3,690.0 177.0,690.0 185.7,690.0 194.4,690.0 203.1,690.0 211.8,690.0 220.5,690.0 229.2,690.0 237.9,690.0 246.6,690.0 255.3,690.0 264.0,690.0 272.7,690.0 281.4,690.0 290.1,690.0 298.8,690.0 307.5,690.0 316.2,690.0 324.9,690.0 333.6,690.0 342.3,690.0 351.0,690.0 359.7,690.0 368.4,690.0 377.1,690.0 385.8,690.0 394.5,690.0 403.2,690.0 411.9,690.0 420.6,690.0 429.3,690.0 438.0,690.0 446.7,690.0 455.4,690.0 464.1,690.0 472.8,690.0 481.5,690.0 490.2,690.0 498.9,690.0 507.6,690.0 516.3,690.0 525.0,690.0 533.7,690.0 542.4,690.0 551.1,690.0 559.8,690.0 568.5,690.0 577.2,690.0 585.9,690.0 594.6,690.0 603.3,690.0 612.0,690.0 620.7,690.0 629.4,690.0 638.1,690.0 646.8,690.0 655.5,690.0 664.2,690.0 672.9,690.0 681.6,690.0 690.3,689.9 699.0,689.9 707.7,689.9 716.4,689.9 725.1,689.9 733.8,689.9 742.5,689.9 751.2,689.9 759.9,689.9 768.6,689.8 777.3,689.8 786.0,689.8 794.7,689.8 803.4,689.8 812.1,689.7 820.8,689.7 829.5,689.7 838.2,689.7 846.9,689.6 855.6,689.6 864.3,689.6 873.0,689.5 881.7,689.5 890.4,689.4 899.1,689.3 907.8,689.2 916.5,689.1 925.2,689.0 933.9,688.9 942.6,688.9 951.3,688.9 960.0,370.0" fill="none" stroke="#1a1a1a" stroke-width="3"/>
+<text x="960.0" y="360.4" font-size="15" fill="#1a1a1a" text-anchor="end" font-weight="bold">worst-case release, real frame lengths in the bound</text>
+</svg>

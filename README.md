@@ -16,6 +16,7 @@ Built with Claude Code (an AI coding assistant) under Martin Muskov's direction.
 | I2C bus model | Open-drain SDA and SCL with a clock, master and slave state machines, ACK/NACK, repeated START, clock stretching, two-master arbitration, a protocol monitor | `src/i2c.c` |
 | SPI bus model | All four modes, chip select per slave, full duplex, edge-accurate sampling | `src/spi.c` |
 | Temperature sensor | An I2C sensor model (TMP102 registers, checked against the TI datasheet) and a firmware-style driver | `models/temp_model.c`, `drivers/temp_sensor.c` |
+| CAN response times | Python: the longest time each CAN message can take (Davis et al. 2007), checked against the simulated bus | `tools/can_rta.py`, `tools/can_rta_check.py` |
 | FreeRTOS firmware (QEMU) | Tasks, a queue, a UART interrupt and console, own startup code and linker script, the CAN and I2C code on an emulated Cortex-M3, gdb walkthrough, tests in QEMU | `firmware/`, `tools/qemu_test.py` |
 | SPI flash | A NOR flash model (Winbond W25Q JV family commands, checked against a datasheet; program only clears bits, erase, busy bit) and a firmware-style driver | `models/flash_model.c`, `drivers/spi_flash.c` |
 
@@ -33,7 +34,7 @@ build/sensor_demo && build/waveforms i2c # I2C temperature sensor firmware loop 
 tools/vcan_demo.sh    # ISO-TP against the Linux kernel's ISO-TP on vcan0 (no root needed)
 ```
 
-More: `make lint` (cppcheck, clang-tidy, clang-format), `make fuzz-replay`, `make fuzz` (libFuzzer, needs clang), `make coverage`, `make nomalloc`, `make mutation`.
+More: `make rta` (CAN response time bounds against the bus), `make lint` (cppcheck, clang-tidy, clang-format), `make fuzz-replay`, `make fuzz` (libFuzzer, needs clang), `make coverage`, `make nomalloc`, `make mutation`.
 
 ## What you will see
 
@@ -132,19 +133,59 @@ and, saved to a file (`build/sensor_demo trace.txt`), what a logic analyser's I2
 0.000475 i2c0 STOP
 ```
 
+## How late can a CAN message be?
+
+`tools/can_rta.py` computes a bound on the response time of every message in a set: from the event that asks for the message to the end of its frame. It is the analysis of Davis, Burns, Bril and Lukkien (2007), which corrected an older one. `tools/can_rta_check.py` then plays random message sets on this repo's CAN bus and looks for a response above the bound.
+
+![Timeline of a three-message example, and how close the simulation gets to the bound](docs/can-rta.svg)
+
+```sh
+make rta-test    # 9 tests, about a second
+make rta         # 2,000 random sets (Python 3, no packages)
+make rta RTA_SETS=5000 RTA_OUT=docs/can-rta.json && make rta-figure    # the numbers and the figure here
+```
+
+| Measured with the last command (seed 1) | Result |
+|---|---|
+| Size of the run | 5,000 message sets, 30% to 98% bus load, 42,213 messages, 3,268,983 frames |
+| Responses above the bound | 0 |
+| Longest response seen, as a share of the bound, worst-case release | median 93.9%, highest 99.7% |
+| The same, random start times | median 50.6%, highest 95.5% |
+| Worst-case release, with the real frame lengths put in the bound | 42,065 of 42,213 messages within one bit time of the bound |
+
+The last row says that the schedule part of the bound is close to exact. The gap in the row above it comes from the frame length: the formula assumes more stuff bits than the frames had. With an 11-bit id and one data byte, the longest of all 524,288 frames is 62 bits and the formula says 65.
+
+**The older analysis is too low, and the bus shows it.** The published example has three messages A, B and C. The older analysis looks only at the first C and says 3.000 ms. On the simulated bus the second C takes 3.416 ms. The corrected bound is 3.584 ms. The periods are scaled by 122/125, because the longest 7-byte frames found that three ids can all reach are 122 bits, not the 125 of the formula.
+
+**Bugs planted in the analysis.** Number of sets, out of 5,000, where the simulation showed a response above the wrong bound:
+
+| Planted bug | Worst-case release | Same, real frame lengths | Random start times |
+|---|---|---|---|
+| No blocking by a lower priority frame | 5,000 | 5,000 | 4,801 |
+| No stuff bits | 5,000 | 0 | 1,724 |
+| First instance only (the older analysis) | 5 | 22 | 0 |
+| Jitter of the other messages ignored | 1,097 | 1,695 | 0 |
+| No one-bit margin at the start of a frame | 2,387 | 2,456 | 2,187 |
+
+Read the zeros. Random start times never found the first-instance bug: random testing alone would have passed the older analysis. The middle column cannot see missing stuff bits, because there the frame lengths are measured and the formula is not used.
+
+**The bound needs priority queues.** It assumes that every node offers its most urgent frame first. With plain first in, first out queues in the nodes, 4,345 of the 5,000 sets had a response above the bound.
+
+Not covered: bus errors and retransmission, CAN-FD, remote frames, real controllers. See [docs/LIMITS.md](docs/LIMITS.md).
+
 ## How it is checked
 
 All of this ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppcheck 2.19. Details and exact numbers in [docs/QA.md](docs/QA.md).
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 94 tests, 42,568 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 97 tests, 42,643 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
-| Line coverage | `make coverage` | 95.6% of 2,140 library lines |
+| Line coverage | `make coverage` | 95.7% of 2,176 library lines |
 | Fuzzing the CAN decoder | `make fuzz-replay`, `make fuzz` | 122 recorded corpus files and 200,000 seeded inputs replayed; libFuzzer ran 1.6 million inputs in 46 seconds; no finding |
-| Mutation check | `make mutation` | 28 hand-made bugs, all caught by the unit tests |
+| Mutation check | `make mutation` | 30 hand-made bugs, all caught by the unit tests |
 | Real-kernel interop | `tools/vcan_demo.sh` | 22 ISO-TP runs against the Linux kernel's ISO-TP, both directions, classic and 64-byte frames: all pass |
 
 Two honest notes on those numbers. The mutation check uses bugs I chose, so it shows the tests notice these mistakes, nothing more. And one real bug was found along the way: AddressSanitizer caught a buffer overflow in the flash driver (a 260-byte page program was reading its answer into a 68-byte buffer) while the driver tests were being written. It is fixed, and the test stays.
@@ -162,7 +203,7 @@ tests/             unit tests and a tiny test harness (minitest.h)
 fuzz/              fuzz target, replay tool, recorded corpus
 examples/          demos and the diagram printer
 firmware/          FreeRTOS firmware for QEMU (Cortex-M3)
-tools/             vcan demo, mutation check, coverage summary, QEMU tests
+tools/             CAN response time analysis, vcan demo, mutation check, coverage summary, QEMU tests
 docs/              DESIGN, LIMITS, TRACE-FORMAT, QA, sample logs
 ```
 

@@ -9,12 +9,24 @@
 ## CAN
 
 - **Not bit-exact CAN-FD.** FD-style frames have the 64-byte payload, the FD DLC table, the BRS and ESI flags and the 17 and 21 bit CRCs. They do not have the stuff-count field, they do not use fixed stuff bits in the CRC field, and the CRC is computed over the bits without stuff bits. The CRC polynomials and the check values for the string "123456789" match the RevEng CRC catalogue (the two FD ones were re-read online on 21 Dec 2026; the CRC-15 value, 0x059E, was recalled from memory and the code reproduces it). The start value (a 1 in the top bit for the FD CRCs) is from memory of the standard and was not checked against a reference implementation or a real device. Frames from this encoder would not be accepted by a real FD controller.
+- A node's send queue is first in, first out unless `can_bus_set_tx_priority` is called. Then the frame that would win arbitration goes first. A real controller has a few transmit buffers and its own rules, and the driver decides what goes in them.
 - No bit rate switch in time: a frame is simulated at one bit rate. A frame with BRS set takes the same time as one without.
 - No bit timing, sample point, synchronisation, propagation delay or transceiver model.
 - Error frames are not put on the wire as bits. A damaged frame just costs roughly the time of the bits played plus a few bit times, and the error counters follow the usual rules (+8 / +1 / -1). The finer rules (for example the error-passive suspend time, or REC being set to 119 to 127 after a success above 127) are not modelled.
 - The decoder is strict: DLC 9 to 15 in a classic frame is refused here although real controllers accept it and treat it as 8. This was looked at again on 22 Dec and kept on purpose: the fuzz test requires that every accepted bit string is the one canonical encoding of its frame, and accepting DLC 9 to 15 would break that property.
 - Remote frames exist for classic CAN only. There is no error-frame or overload-frame generator.
 - Up to 8 nodes, and every node accepts every frame (no acceptance filters). Filter on the id in your own code.
+
+## CAN response times
+
+- The bound and the simulation agree about a model, not about a real network. Nothing was compared with a real bus.
+- No errors: a damaged frame and its repeat are not in the bound. A run with a bus error stops with a failure.
+- Classic data frames only. No remote frames, no CAN-FD.
+- Every node must offer its most urgent queued frame first, and a new urgent frame must be able to replace a waiting one. The bound does not hold for first in, first out queues.
+- Frames start only when the bus is idle, and all nodes see the same time. The bound keeps one bit time for nodes that disagree about the start. The simulator does not play that case, so that part of the margin is not tested.
+- A response ends after the 3 bits of intermission. A receiver has the message about 3 bits earlier.
+- The equations and the example were read from slides by one of the authors ("CAN Schedulability Analysis: Refuted, Revisited and Revised", R. Davis, University of York), not from the journal paper.
+- A simulation can show that a bound is wrong. It cannot prove that it is right. That argument is in the paper.
 
 ## ISO-TP-lite
 

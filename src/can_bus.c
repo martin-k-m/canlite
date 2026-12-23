@@ -66,6 +66,16 @@ static void rx_push(can_node_t *n, const can_frame_t *f) {
     n->rx_count++;
 }
 
+/* The arbitration field as one number, first wire bit on top. The smaller number
+ * wins the bus: ID A, RTR or SRR, IDE, ID B, RTR of an extended frame. */
+static uint32_t arb_key(const can_frame_t *f) {
+    const uint32_t rtr = ((f->flags & CAN_FLAG_RTR) != 0U) ? 1U : 0U;
+    if ((f->flags & CAN_FLAG_EXT) == 0U) {
+        return (f->id << 21U) | (rtr << 20U);
+    }
+    return ((f->id >> 18U) << 21U) | (3U << 19U) | ((f->id & 0x3FFFFU) << 1U) | rtr;
+}
+
 /* ------------------------------------------------------------- public API */
 
 cl_status_t can_bus_init(can_bus_t *bus, uint32_t bitrate) {
@@ -121,8 +131,45 @@ cl_status_t can_bus_send(can_bus_t *bus, int node, const can_frame_t *f) {
     if (n->tx_count >= CAN_NODE_TXQ) {
         return CL_ERR_BUSY;
     }
-    n->txq[(n->tx_head + n->tx_count) % CAN_NODE_TXQ] = *f;
+    unsigned pos = n->tx_count;
+    while (n->tx_by_priority && pos > 0U) {
+        const can_frame_t *before = &n->txq[(n->tx_head + pos - 1U) % CAN_NODE_TXQ];
+        if (arb_key(before) <= arb_key(f)) {
+            break;
+        }
+        n->txq[(n->tx_head + pos) % CAN_NODE_TXQ] = *before; /* move it one place back */
+        pos--;
+    }
+    n->txq[(n->tx_head + pos) % CAN_NODE_TXQ] = *f;
     n->tx_count++;
+    return CL_OK;
+}
+
+cl_status_t can_bus_set_tx_priority(can_bus_t *bus, int node, bool by_priority) {
+    if (!node_ok(bus, node)) {
+        return CL_ERR_ARG;
+    }
+    if (bus->node[node].tx_count > 0U) {
+        return CL_ERR_STATE;
+    }
+    bus->node[node].tx_by_priority = by_priority;
+    return CL_OK;
+}
+
+cl_status_t can_bus_idle_until(can_bus_t *bus, uint64_t t_ns) {
+    if (bus == NULL) {
+        return CL_ERR_ARG;
+    }
+    if (t_ns < bus->now_ns) {
+        return CL_ERR_RANGE;
+    }
+    for (unsigned i = 0; i < CAN_BUS_MAX_NODES; i++) {
+        const can_node_t *n = &bus->node[i];
+        if (n->attached && n->state != CAN_NODE_BUS_OFF && n->tx_count > 0U) {
+            return CL_ERR_STATE;
+        }
+    }
+    bus->now_ns = t_ns;
     return CL_OK;
 }
 

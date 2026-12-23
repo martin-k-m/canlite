@@ -8,3 +8,4 @@ crash-*
 leak-*
 timeout-*
 third_party/
+__pycache__/

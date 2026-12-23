@@ -47,7 +47,8 @@ typedef void (*can_event_fn)(void *ctx, const can_event_t *ev);
 
 typedef struct {
     bool attached;
-    bool listen_only; /* receives, never acknowledges, never sends */
+    bool listen_only;    /* receives, never acknowledges, never sends */
+    bool tx_by_priority; /* send queue order: false = first in first out, true = by id */
     can_node_state_t state;
     uint16_t tec;
     uint16_t rec;
@@ -85,6 +86,15 @@ int can_bus_add_node(can_bus_t *bus, bool listen_only);
 cl_status_t can_bus_send(can_bus_t *bus, int node, const can_frame_t *f);
 /* Take the oldest received frame. CL_AGAIN if there is none. */
 cl_status_t can_bus_recv(can_bus_t *bus, int node, can_frame_t *out);
+
+/* Choose the order of a node's send queue. false (the default) is first in, first
+ * out. true keeps the frame that would win arbitration at the front, and frames
+ * with the same id in the order they were sent. CL_ERR_STATE if frames are queued. */
+cl_status_t can_bus_set_tx_priority(can_bus_t *bus, int node, bool by_priority);
+
+/* Let an idle bus wait until time t_ns. CL_ERR_STATE if a node that may send still has
+ * a frame queued, CL_ERR_RANGE if t_ns is in the past. */
+cl_status_t can_bus_idle_until(can_bus_t *bus, uint64_t t_ns);
 
 /* Play one frame slot (one attempt, success or not). false if nobody had
  * anything to send. */

@@ -1,0 +1,90 @@
+"""Worst-case response time of CAN messages.
+
+The analysis is the one in Davis, Burns, Bril and Lukkien, "Controller Area Network
+(CAN) schedulability analysis: Refuted, revisited and revised", 2007.
+
+All times are whole nanoseconds. A response time runs from the event that asks for
+the message to the end of its frame, 3 bits of intermission included.
+"""
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Message:
+    can_id: int
+    ext: bool      # True: 29-bit identifier
+    size: int      # data bytes, 0 to 8
+    period: int    # shortest time between two events
+    jitter: int    # longest delay from the event until the frame is queued
+    c: int         # longest time the frame takes on the bus
+
+
+@dataclass(frozen=True)
+class Bound:
+    response: int            # the worst case over all instances
+    per_instance: tuple      # the bound for instance 0, 1, 2, ... of the busy period
+    busy: int                # length of the busy period
+
+
+def priority_key(can_id, ext):
+    """The arbitration field as a number. The smaller number wins the bus."""
+    if not ext:
+        return can_id << 21
+    return (can_id >> 18) << 21 | 0b11 << 19 | (can_id & 0x3FFFF) << 1
+
+
+def worst_frame_bits(size, ext):
+    """Longest data frame in bits, with stuff bits and 3 bits of intermission."""
+    stuffable = (54 if ext else 34) + 8 * size    # start bit to the end of the CRC
+    stuff = (stuffable - 1) // 4                  # one after 5 bits, then one every 4
+    return stuffable + stuff + 13                 # 10 fixed end bits, 3 intermission
+
+
+def utilisation(messages):
+    return sum(m.c / m.period for m in messages)
+
+
+def ceil_div(a, b):
+    return -(-a // b)
+
+
+def fixed_point(step, start):
+    """Repeat x = step(x) until x stops growing."""
+    x = start
+    while (new := step(x)) != x:
+        x = new
+    return x
+
+
+def response_bound(messages, index, bit):
+    """Bound for messages[index]. The list is sorted, highest priority first.
+    bit is the length of one bit."""
+    me = messages[index]
+    higher = messages[:index]
+    lower = messages[index + 1:]
+    if utilisation(higher + [me]) >= 1:
+        raise ValueError("this message and those above it need the whole bus: no bound")
+
+    # A frame on the wire is never interrupted, so one lower frame can be in the way.
+    blocking = max((k.c for k in lower), default=0)
+
+    # The longest time the bus can stay busy with this priority and higher ones.
+    busy = fixed_point(
+        lambda t: blocking + sum(ceil_div(t + k.jitter, k.period) * k.c for k in higher + [me]),
+        me.c)
+    instances = ceil_div(busy + me.jitter, me.period)
+
+    responses = []
+    for q in range(instances):
+        # When does instance q start to send, counted from the start of the busy period?
+        # A higher message queued up to one bit after that moment still goes first.
+        ahead = blocking + q * me.c
+        wait = fixed_point(
+            lambda w: ahead + sum(ceil_div(w + k.jitter + bit, k.period) * k.c for k in higher),
+            ahead)
+        responses.append(me.jitter + wait - q * me.period + me.c)
+    return Bound(max(responses), tuple(responses), busy)
+
+
+def all_bounds(messages, bit):
+    return [response_bound(messages, i, bit) for i in range(len(messages))]
