@@ -60,6 +60,26 @@ make rtos-test             # 13 tests in QEMU
 To change the temperature while it runs, press Ctrl-A then c for QEMU's monitor, type
 `qom-set /machine/peripheral/sensor temperature 23500` (milli-degrees), and press Ctrl-A then c to go back.
 
+## The bootloader and updates over CAN
+
+`firmware/boot/` holds a bootloader and what the firmware needs to be an updatable image. The logic is in `boot/` and is the same code that the host tests run.
+
+```sh
+make boot         # bootloader.elf and four images: versions 1, 2, 3 and a version 2 that hangs
+make boot-test    # update tests in QEMU, with the power cut in every flash step
+make boot-test BOOT_TEST_ARGS="--stride 8"    # quick: every 8th step, and all steps around the switch
+```
+
+| Part | Where |
+|---|---|
+| Bootloader code (6,404 bytes) | 0x00000000 |
+| The running firmware, copied from its slot | 0x20000000 |
+| Bootloader RAM | 0x20200000 |
+| Mailbox: a few words that survive a reset | 0x203FFF00 |
+| Flash: two records, two slots of 128 KiB | 0x21000000 (a RAM block of this machine, backed by a file) |
+
+UART0 is the console. UART1 carries CAN frames as slcan text, because this machine has no CAN controller. The updatable firmware has two more console commands: `version`, and `update`, which restarts into the bootloader.
+
 ## From reset to the first task
 
 1. The CPU reads two words at address 0: the stack pointer (`_estack`) and the address of `Reset_Handler`.

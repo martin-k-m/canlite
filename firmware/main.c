@@ -24,6 +24,14 @@
 #include "temp_sensor.h"
 #include "uart.h"
 
+/* 1 when this firmware is built as an image for the bootloader (firmware/boot/). */
+#ifndef FW_UPDATABLE
+#define FW_UPDATABLE 0
+#endif
+#if FW_UPDATABLE
+#include "boot/app.h"
+#endif
+
 #define SENSOR_ADDR 0x48U
 #define SENSOR_PERIOD_MS 500U
 #define ID_TEMPERATURE 0x100U
@@ -152,6 +160,10 @@ static void drain_bus(void) {
             seen_milli_c = (int32_t)v;
             seen_at = xTaskGetTickCount();
             seen_count++;
+#if FW_UPDATABLE
+            /* Sensor, I2C, both queues, CAN: a temperature here means they all work. */
+            app_update_healthy();
+#endif
         }
     }
 }
@@ -376,6 +388,12 @@ static void run_command(const char *cmd) {
                                                                 : "selftest FAILED");
     } else if (strcmp(cmd, "fault") == 0) {
         cause_fault();
+#if FW_UPDATABLE
+    } else if (strcmp(cmd, "version") == 0) {
+        app_update_print();
+    } else if (strcmp(cmd, "update") == 0) {
+        app_update_request();
+#endif
     } else if (cmd[0] != '\0') {
         print_line("unknown command, try help");
     }
@@ -470,6 +488,9 @@ void vApplicationStackOverflowHook(TaskHandle_t task, char *name) {
 
 int main(void) {
     uart_init();
+#if FW_UPDATABLE
+    app_update_init();
+#endif
     can_queue = xQueueCreateStatic(CAN_QUEUE_LEN, sizeof(msg_t), can_queue_storage, &can_queue_mem);
     configASSERT(can_queue != NULL);
 

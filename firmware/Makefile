@@ -71,3 +71,40 @@ gdb-server: $(ELF)
 
 gdb: $(ELF)
 	$(GDB) -q $(ELF) -ex 'target remote 127.0.0.1:1234'
+
+# --- The bootloader, and the firmware as images it can install (firmware/boot/) ---
+#
+# Versions 1, 2 and 3 are the same firmware with another version number. 2-hang never
+# starts working, to test the way back.
+
+.PHONY: boot boot-test
+.SECONDARY:
+BOOT_ELF := $(OUT)/bootloader.elf
+IMAGES := $(OUT)/app-1.bin $(OUT)/app-2.bin $(OUT)/app-3.bin $(OUT)/app-2-hang.bin
+BOOT_INC := $(INC) -Iboot
+BOOT_CORE := boot/boot_state.c models/nor_model.c firmware/boot/flash_port.c
+BOOT_SRC := firmware/boot/bootloader.c boot/boot_update.c $(BOOT_CORE) src/isotp.c src/can.c src/status.c
+BOOT_HEADERS := $(HEADERS) $(wildcard boot/*.h firmware/boot/*.h)
+BOOT_LDFLAGS := $(CPU) -nostartfiles --specs=nano.specs --specs=nosys.specs -Wl,--gc-sections \
+                -Wl,--no-warn-rwx-segments
+
+$(BOOT_ELF): $(BOOT_SRC) $(BOOT_HEADERS) firmware/boot/bootloader.ld
+	@mkdir -p $(OUT)
+	$(CROSS)gcc $(CFLAGS) $(WARN) $(BOOT_INC) $(BOOT_LDFLAGS) -Tfirmware/boot/bootloader.ld $(BOOT_SRC) -o $@
+
+APP_REST := $(filter-out $(OUT)/firmware/main.o,$(APP_OBJ)) $(RTOS_OBJ)
+APP_VERSION = $(firstword $(subst -, ,$*))
+
+$(OUT)/app-%.elf: firmware/main.c firmware/boot/app.c $(BOOT_CORE) $(APP_REST) $(BOOT_HEADERS) firmware/boot/app.ld
+	$(CROSS)gcc $(CFLAGS) $(WARN) $(BOOT_INC) -DFW_UPDATABLE=1 -DFW_VERSION=$(APP_VERSION)U \
+	  -DFW_HANG=$(if $(findstring hang,$*),1,0) $(BOOT_LDFLAGS) -Tfirmware/boot/app.ld \
+	  firmware/main.c firmware/boot/app.c $(BOOT_CORE) $(APP_REST) -o $@
+
+$(OUT)/app-%.bin: $(OUT)/app-%.elf
+	$(CROSS)objcopy -O binary $< $@
+
+boot: $(BOOT_ELF) $(IMAGES)
+	$(CROSS)size $(BOOT_ELF) $(OUT)/app-1.elf
+
+boot-test: boot
+	python3 tools/boot_qemu.py --qemu "$(QEMU)" --bootloader $(BOOT_ELF) --images $(OUT) $(BOOT_TEST_ARGS)

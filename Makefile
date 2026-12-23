@@ -6,6 +6,7 @@
 #   make fuzz-replay run the recorded fuzz corpus through the decoder
 #   make fuzz        libFuzzer (needs clang) for 60 seconds
 #   make rta         CAN response time bounds against the simulated bus
+#   make boot-check  cut the power at every step of a firmware update
 #   make examples    build the demo programs
 #   make all-checks  everything above except the long fuzz
 
@@ -16,16 +17,16 @@ BUILD := build
 WARN := -std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion \
         -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla \
         -Wnull-dereference -Wdouble-promotion -Wswitch-enum
-INC := -Iinclude -Idrivers -Imodels
+INC := -Iinclude -Idrivers -Imodels -Iboot
 SAN := -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 
-LIB_SRC := $(sort $(wildcard src/*.c) $(wildcard drivers/*.c) $(wildcard models/*.c))
+LIB_SRC := $(sort $(wildcard src/*.c) $(wildcard drivers/*.c) $(wildcard models/*.c) $(wildcard boot/*.c))
 TEST_SRC := $(sort $(wildcard tests/*.c))
 LIB_OBJ := $(patsubst %.c,$(BUILD)/lib/%.o,$(LIB_SRC))
 SAN_OBJ := $(patsubst %.c,$(BUILD)/san/%.o,$(LIB_SRC) $(TEST_SRC))
 ALL_C := $(LIB_SRC) $(TEST_SRC) $(wildcard examples/*.c) $(wildcard tools/*.c) $(wildcard fuzz/*.c)
-FW_FILES := $(wildcard firmware/*.c) $(wildcard firmware/*.h)
-ALL_H := $(wildcard include/canlite/*.h) $(wildcard drivers/*.h) $(wildcard models/*.h) $(wildcard fuzz/*.h) tests/minitest.h
+FW_FILES := $(wildcard firmware/*.c firmware/*.h firmware/boot/*.c firmware/boot/*.h)
+ALL_H := $(wildcard include/canlite/*.h) $(wildcard drivers/*.h) $(wildcard models/*.h) $(wildcard boot/*.h) $(wildcard fuzz/*.h) tests/minitest.h
 
 .PHONY: all test test-plain lint nomalloc fuzz fuzz-replay fuzz-merge examples all-checks clean \
         format coverage vcan-demo mutation
@@ -159,15 +160,33 @@ rta: $(BUILD)/can_sched_sim
 rta-figure:
 	python3 tools/can_rta_figure.py docs/can-rta.json docs/can-rta.svg
 
+# --- firmware update: cut the power everywhere (Python 3, no packages) ---
+
+BOOT_JOBS ?= 4
+BOOT_OUT ?= $(BUILD)/boot-check.json
+
+$(BUILD)/boot_sim: tools/boot_sim.c $(BUILD)/libcanlite.a
+	$(CC) $(WARN) $(INC) -O2 -g $< $(BUILD)/libcanlite.a -o $@
+
+.PHONY: boot-check boot-figure
+boot-check: $(BUILD)/boot_sim
+	python3 tools/boot_check.py --jobs $(BOOT_JOBS) --out $(BOOT_OUT)
+
+boot-figure:
+	python3 tools/boot_figure.py docs/boot-check.json docs/boot-check.svg
+
 all-checks: test nomalloc fuzz-replay lint
 
 # --- FreeRTOS firmware on an emulated Cortex-M3 (see firmware/README.md) ---
 
-.PHONY: rtos rtos-run rtos-test rtos-gdb-server rtos-gdb
+.PHONY: rtos rtos-run rtos-test rtos-gdb-server rtos-gdb boot boot-test
 rtos:
 	$(MAKE) -f firmware/Makefile rtos
 rtos-run rtos-test rtos-gdb-server rtos-gdb: rtos-%:
 	$(MAKE) -f firmware/Makefile $*
+# The bootloader and updatable images. BOOT_TEST_ARGS="--stride 8" for a quick run.
+boot boot-test:
+	$(MAKE) -f firmware/Makefile $@
 
 clean:
 	rm -rf $(BUILD)

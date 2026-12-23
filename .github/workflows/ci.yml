@@ -33,6 +33,22 @@ jobs:
       - name: Same numbers and figure as in the repository
         run: make rta-figure && git diff --exit-code docs/
 
+  # A firmware update with the power cut at every flash step, on the flash model. Then the
+  # same on copies of the code with planted bugs. Must give the committed numbers.
+  boot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Power cuts, damaged transfers, planted bugs
+        run: make boot-check BOOT_OUT=docs/boot-check.json
+      - name: Keep the results
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-check
+          path: docs/boot-check.json
+      - name: Same numbers and figure as in the repository
+        run: make boot-figure && git diff --exit-code docs/
+
   # The FreeRTOS firmware, built for Cortex-M3 and tested in QEMU. No hardware.
   qemu:
     runs-on: ubuntu-latest
@@ -44,3 +60,5 @@ jobs:
         run: tools/fetch-freertos.sh
       - name: Build and test in QEMU
         run: make rtos-test
+      - name: Update the firmware in QEMU, killed at every 8th flash step and around the switch
+        run: make boot-test BOOT_TEST_ARGS="--stride 8 --random-kills 20"

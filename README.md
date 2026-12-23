@@ -25,6 +25,7 @@ Both run on simulated buses and logs, not on hardware.
 | Temperature sensor | An I2C sensor model (TMP102 registers, checked against the TI datasheet) and a firmware-style driver | `models/temp_model.c`, `drivers/temp_sensor.c` |
 | CAN response times | Python: the longest time each CAN message can take (Davis et al. 2007), checked against the simulated bus | `tools/can_rta.py`, `tools/can_rta_check.py` |
 | FreeRTOS firmware (QEMU) | Tasks, a queue, a UART interrupt and console, own startup code and linker script, the CAN and I2C code on an emulated Cortex-M3, gdb walkthrough, tests in QEMU | `firmware/`, `tools/qemu_test.py` |
+| Firmware update | Bootloader core with two image slots, trial and rollback; an update protocol over ISO-TP; tested by cutting the power at every flash step | `boot/`, `firmware/boot/`, `models/nor_model.c`, `tools/boot_check.py` |
 | SPI flash | A NOR flash model (Winbond W25Q JV family commands, checked against a datasheet; program only clears bits, erase, busy bit) and a firmware-style driver | `models/flash_model.c`, `drivers/spi_flash.c` |
 
 Firmware rules the code follows: no `malloc` anywhere in the library (checked by `make nomalloc`), fixed buffers owned by the caller, explicit state machines (one enum value per thing a machine can wait for), a status code from every function that can fail, bounded retries and waits, and a small HAL (`include/canlite/hal.h`) between the drivers and the bus.
@@ -34,14 +35,14 @@ Firmware rules the code follows: no `malloc` anywhere in the library (checked by
 You need `make`, `gcc` and Linux (the vcan step needs a kernel with the `vcan` module; it skips itself otherwise).
 
 ```sh
-git clone https://github.com/martin-k-m/canlite.git && cd canlite
+git clone https://github.com/martin-k-m/mkm-can.git && cd mkm-can
 make test             # unit tests, built with AddressSanitizer + UBSan
 make examples && build/can_bus_demo      # a CAN bus story as a candump-style log
 build/sensor_demo && build/waveforms i2c # I2C temperature sensor firmware loop + timing picture
 tools/vcan_demo.sh    # ISO-TP against the Linux kernel's ISO-TP on vcan0 (no root needed)
 ```
 
-More: `make rta` (CAN response time bounds against the bus), `make lint` (cppcheck, clang-tidy, clang-format), `make fuzz-replay`, `make fuzz` (libFuzzer, needs clang), `make coverage`, `make nomalloc`, `make mutation`.
+More: `make rta` (CAN response time bounds against the bus), `make boot-check` (power cuts during a firmware update), `make lint` (cppcheck, clang-tidy, clang-format), `make fuzz-replay`, `make fuzz` (libFuzzer, needs clang), `make coverage`, `make nomalloc`, `make mutation`.
 
 ## What you will see
 
@@ -180,13 +181,45 @@ Read the zeros. Random start times never found the first-instance bug: random te
 
 Not covered: bus errors and retransmission, CAN-FD, remote frames, real controllers. See [docs/LIMITS.md](docs/LIMITS.md).
 
+## Firmware update that survives power loss
+
+A bootloader for the emulated Cortex-M3 receives a new image of the FreeRTOS firmware over ISO-TP on CAN. It writes the image to the slot that is not in use, reads it back, checks header, size, version and CRC-32, and only then switches. The new firmware must confirm that it works (a temperature has travelled from the sensor over I2C and CAN). If it does not confirm in three starts, the bootloader goes back to the old one.
+
+**This is an emulator and a flash model, not a chip. The CRC finds damage; it is not a signature, so nothing here stops someone from installing their own firmware.** This machine has no CAN controller, so in QEMU the CAN frames travel as text over a UART.
+
+![Which firmware runs after a power cut in each flash step, and what the planted bugs do](docs/boot-check.svg)
+
+```sh
+make boot-check    # the flash model on this computer: every step, every byte, planted bugs
+make boot-test     # the real bootloader and firmware in QEMU, killed in every flash step
+make boot-check BOOT_OUT=docs/boot-check.json && make boot-figure    # the numbers and the figure here
+```
+
+| Measured | Command | Cases | Bricked |
+|---|---|---|---|
+| One power cut: after every byte of every write, 17 places in every erase, and 8 random bit patterns per step | `make boot-check` | 21,700 | 0 |
+| Two cuts: 3 places in every step, then 3 places in every step of the recovery | `make boot-check` | 28,152 | 0 |
+| QEMU killed 7 bytes into every flash step of an update with the real firmware (21,104 bytes) | `make boot-test` | 194 | 0 |
+| QEMU killed at random moments | `make boot-test BOOT_TEST_ARGS="--random-kills 200"` | 200 | 0 |
+| Damaged transfers: frames lost, doubled, swapped, bits flipped, tester gone; blocks skipped, doubled, swapped, cut short | `make boot-check` | 3,734 | 0, and 0 wrong images accepted |
+
+The sweeps on the computer use a 5,000-byte image and four stories: a good update into slot 1, a good one into slot 0, one that hangs, and the first image on a blank device. "Bricked" means that no complete, working image runs after the power comes back. A blank device that still waits for its first image is not counted as bricked. After every case the next update must also work, and it did. A recording of an earlier update, played back frame by frame (731 frames), caused no flash step at all, and older versions were refused.
+
+**Bugs planted in the bootloader.** `make boot-check` puts eight bugs into copies of the code and runs the sweep again, with a 1,000-byte image: 4,524 to 5,324 cuts and 780 damaged transfers for each. All eight are found. The counts are in the figure. Three things to read from it:
+
+- Switching before the image is written bricks nothing by itself. The bootloader checks the image again at the start and goes back. The sweep sees the bug because it also looks at the record. Take away the second check and the rollback too, and 4,823 of 5,324 cuts brick the device.
+- A record that is erased and rewritten in place bricks 528 of 5,024. That is why there are two record sectors.
+- No power cut finds a missing check of the finished image. Only the damaged transfers do. Both sweeps are needed.
+
+How it works, step by step: [EXPLAIN.md](EXPLAIN.md#a-firmware-update-that-survives-power-loss). What is not covered: [docs/LIMITS.md](docs/LIMITS.md#firmware-update).
+
 ## How it is checked
 
 All of this ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppcheck 2.19. Details and exact numbers in [docs/QA.md](docs/QA.md).
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 97 tests, 42,643 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 107 tests, 42,726 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
@@ -209,7 +242,8 @@ models/            simulated chips the drivers talk to
 tests/             unit tests and a tiny test harness (minitest.h)
 fuzz/              fuzz target, replay tool, recorded corpus
 examples/          demos and the diagram printer
-firmware/          FreeRTOS firmware for QEMU (Cortex-M3)
+boot/              bootloader core: slots, record, update protocol
+firmware/          FreeRTOS firmware for QEMU (Cortex-M3); boot/ has the bootloader
 tools/             CAN response time analysis, vcan demo, mutation check, coverage summary, QEMU tests
 docs/              DESIGN, LIMITS, TRACE-FORMAT, QA, sample logs
 ```

@@ -62,6 +62,21 @@ They were checked against public manufacturer datasheets on 22 Dec 2026. They ar
 
 Runs in QEMU only (`mps2-an385`, emulated Cortex-M3). QEMU does not model instruction timing or electrical behaviour. The CAN bus inside the firmware is this repo's own model, not a CAN controller. Full list: [firmware/README.md](../firmware/README.md).
 
+## Firmware update
+
+- **An emulator and a flash model.** No real flash, no real power supply. The model knows: erase per 4 KiB sector, program 1 to 0, 256-byte pages, a step that stops after some bytes or leaves random bits behind. It does not know: bits that read differently each time after a cut, neighbours disturbed by a cut, wear, a voltage that sinks slowly, a write that seems good and fades later. Real parts do these things.
+- In QEMU the flash is ordinary memory backed by a file, and the rules come from `models/nor_model.c`. QEMU does not enforce them.
+- **CRC-32 is not a signature.** There is no signature, no encryption and no login. The version check refuses old images, but whoever can change the image can also change the version and the CRC.
+- At most one cut during the update and one during the recovery were tried in all combinations of steps. The random kills add no more than one per run.
+- In QEMU each flash step was stopped at one place (after 7 bytes), for one good and one hanging update. The sweep over every byte is on the host only.
+- There is no CAN controller in this machine. In QEMU the frames travel as text (slcan) over a UART. On the host they go over this repo's CAN bus model. The kernel's ISO-TP was not used for updates.
+- The protocol borrows request numbers from UDS (ISO 14229). It is not UDS: no sessions, no security access, no "response pending" while the flash is erased.
+- The image runs from RAM. The bootloader copies it there, so one file fits both slots. A small chip would run it from flash and would need an image per slot, or a swap.
+- The watchdog is on only during the trial. After the firmware has confirmed itself, a hang is not caught.
+- If a confirmed image is damaged later, the bootloader does not start it. It waits for an update and does not try the other slot.
+- The bootloader cannot update itself.
+- The record number is 32 bits and is not protected against overflow. That is four thousand million updates.
+
 ## Firmware claims
 
 - "No malloc" means no heap calls from the library. It says nothing about stack use; the CAN bus step keeps eight frame images (about 6.5 KB) on the stack. A real small MCU would need a different arrangement (static buffers in the bus struct).
