@@ -46,6 +46,10 @@ They were checked against public manufacturer datasheets on 22 Dec 2026. They ar
 - **Flash, not modelled:** write status register and block protect (so no part of the array is ever protected, which a real part can be), individual block locks, security registers, erase suspend, the unique id, 0x90 and 0xAB id reads, dual and quad SPI, QPI, reset, power-up delay. Busy time is counted in status reads, not in microseconds; the real times are in the datasheet and were not used.
 - **Temperature, nothing about accuracy:** the real part has an error of a fraction of a degree to a degree. The model returns the temperature it is given, rounded to 0.0625 C.
 
+## The FreeRTOS firmware
+
+Runs in QEMU only (`mps2-an385`, emulated Cortex-M3). QEMU does not model instruction timing or electrical behaviour. The CAN bus inside the firmware is this repo's own model, not a CAN controller. Full list: [firmware/README.md](../firmware/README.md).
+
 ## Firmware claims
 
 - "No malloc" means no heap calls from the library. It says nothing about stack use; the CAN bus step keeps eight frame images (about 6.5 KB) on the stack. A real small MCU would need a different arrangement (static buffers in the bus struct).

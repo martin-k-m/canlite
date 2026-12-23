@@ -55,6 +55,24 @@ static void test_ts_decode(void) {
     CHECK(ts_decode(0x19, 0x00, NULL) == CL_ERR_ARG);
 }
 
+/* A one-byte config register (TMP105 style): the driver writes and reads back
+ * one config byte, then reads temperature as usual. */
+static void test_ts_config8(void) {
+    static ts_rig_t r;
+    static ts_t ts;
+    ts_rig_init(&r, 21500, 0x48);
+    CHECK(ts_init_config8(&ts, &r.hal, 0x80) == CL_ERR_RANGE);
+    REQUIRE(ts_init_config8(&ts, &r.hal, 0x48) == CL_OK);
+    REQUIRE(ts_run(&r, &ts, 20000) == CL_OK);
+    CHECK(ts_state(&ts) == TS_READY);
+    CHECK((r.model.config >> 8U) == 0x60U);
+    int32_t mc = 0;
+    REQUIRE(ts_start_read(&ts) == CL_OK);
+    REQUIRE(ts_run(&r, &ts, 20000) == CL_OK);
+    CHECK(ts_take(&ts, &mc) == CL_OK);
+    CHECK(mc == 21500);
+}
+
 static void test_ts_bringup_and_read(void) {
     static ts_rig_t r;
     static ts_t ts;
@@ -702,6 +720,7 @@ static void test_flash_power_down(void) {
 void run_driver_tests(void) {
     RUN(test_ts_decode);
     RUN(test_ts_bringup_and_read);
+    RUN(test_ts_config8);
     RUN(test_ts_accuracy_over_range);
     RUN(test_ts_device_absent);
     RUN(test_ts_config_does_not_stick);

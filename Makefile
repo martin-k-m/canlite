@@ -23,6 +23,7 @@ TEST_SRC := $(sort $(wildcard tests/*.c))
 LIB_OBJ := $(patsubst %.c,$(BUILD)/lib/%.o,$(LIB_SRC))
 SAN_OBJ := $(patsubst %.c,$(BUILD)/san/%.o,$(LIB_SRC) $(TEST_SRC))
 ALL_C := $(LIB_SRC) $(TEST_SRC) $(wildcard examples/*.c) $(wildcard tools/*.c) $(wildcard fuzz/*.c)
+FW_FILES := $(wildcard firmware/*.c) $(wildcard firmware/*.h)
 ALL_H := $(wildcard include/canlite/*.h) $(wildcard drivers/*.h) $(wildcard models/*.h) $(wildcard fuzz/*.h) tests/minitest.h
 
 .PHONY: all test test-plain lint nomalloc fuzz fuzz-replay fuzz-merge examples all-checks clean \
@@ -84,10 +85,10 @@ lint-tidy:
 	clang-tidy --quiet $(ALL_C) -- $(WARN) $(INC) -Ifuzz -D_POSIX_C_SOURCE=200809L
 
 lint-format:
-	clang-format --dry-run -Werror $(ALL_C) $(ALL_H)
+	clang-format --dry-run -Werror $(ALL_C) $(ALL_H) $(FW_FILES)
 
 format:
-	clang-format -i $(ALL_C) $(ALL_H)
+	clang-format -i $(ALL_C) $(ALL_H) $(FW_FILES)
 
 # The library must not call the heap. Look at the undefined symbols of the
 # library objects (models and drivers included).
@@ -139,6 +140,14 @@ $(BUILD)/vcan_demo: tools/vcan_demo.c $(BUILD)/libcanlite.a
 	$(CC) $(WARN) $(INC) -D_POSIX_C_SOURCE=200809L -O2 -g $< $(BUILD)/libcanlite.a -o $@
 
 all-checks: test nomalloc fuzz-replay lint
+
+# --- FreeRTOS firmware on an emulated Cortex-M3 (see firmware/README.md) ---
+
+.PHONY: rtos rtos-run rtos-test rtos-gdb-server rtos-gdb
+rtos:
+	$(MAKE) -f firmware/Makefile rtos
+rtos-run rtos-test rtos-gdb-server rtos-gdb: rtos-%:
+	$(MAKE) -f firmware/Makefile $*
 
 clean:
 	rm -rf $(BUILD)

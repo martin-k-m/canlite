@@ -2,7 +2,7 @@
 
 A small C library for CAN, CAN-FD style frames, ISO-TP, I2C and SPI, written the way firmware is written, with simulated buses to test it on.
 
-**Everything here is simulated. Nothing was run on a microcontroller, a real CAN transceiver, a bus analyser or any real I2C or SPI part.** The one place it touches real software is Linux: the demo runs the ISO-TP code against the Linux kernel's own ISO-TP implementation over a virtual CAN interface (`vcan0`). A virtual interface carries whole frames, not bits and volts. See [docs/LIMITS.md](docs/LIMITS.md) for the full list of what is and is not modelled.
+**Everything here is simulated. Nothing was run on a microcontroller, a real CAN transceiver, a bus analyser or any real I2C or SPI part. The firmware in [firmware/](firmware/README.md) runs on an emulated Cortex-M3 in QEMU.** The one place it touches real software is Linux: the demo runs the ISO-TP code against the Linux kernel's own ISO-TP implementation over a virtual CAN interface (`vcan0`). A virtual interface carries whole frames, not bits and volts. See [docs/LIMITS.md](docs/LIMITS.md) for the full list of what is and is not modelled.
 
 Built with Claude Code (an AI coding assistant) under Martin Muskov's direction. [EXPLAIN.md](EXPLAIN.md) explains every part in plain words, so the code can be defended line by line.
 
@@ -16,6 +16,7 @@ Built with Claude Code (an AI coding assistant) under Martin Muskov's direction.
 | I2C bus model | Open-drain SDA and SCL with a clock, master and slave state machines, ACK/NACK, repeated START, clock stretching, two-master arbitration, a protocol monitor | `src/i2c.c` |
 | SPI bus model | All four modes, chip select per slave, full duplex, edge-accurate sampling | `src/spi.c` |
 | Temperature sensor | An I2C sensor model (TMP102 registers, checked against the TI datasheet) and a firmware-style driver | `models/temp_model.c`, `drivers/temp_sensor.c` |
+| FreeRTOS firmware (QEMU) | Tasks, a queue, a UART interrupt and console, own startup code and linker script, the CAN and I2C code on an emulated Cortex-M3, gdb walkthrough, tests in QEMU | `firmware/`, `tools/qemu_test.py` |
 | SPI flash | A NOR flash model (Winbond W25Q JV family commands, checked against a datasheet; program only clears bits, erase, busy bit) and a firmware-style driver | `models/flash_model.c`, `drivers/spi_flash.c` |
 
 Firmware rules the code follows: no `malloc` anywhere in the library (checked by `make nomalloc`), fixed buffers owned by the caller, explicit state machines (one enum value per thing a machine can wait for), a status code from every function that can fail, bounded retries and waits, and a small HAL (`include/canlite/hal.h`) between the drivers and the bus.
@@ -137,7 +138,7 @@ All of this ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppch
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 93 tests, 42,556 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 94 tests, 42,568 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
@@ -147,6 +148,8 @@ All of this ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppch
 | Real-kernel interop | `tools/vcan_demo.sh` | 22 ISO-TP runs against the Linux kernel's ISO-TP, both directions, classic and 64-byte frames: all pass |
 
 Two honest notes on those numbers. The mutation check uses bugs I chose, so it shows the tests notice these mistakes, nothing more. And one real bug was found along the way: AddressSanitizer caught a buffer overflow in the flash driver (a 260-byte page program was reading its answer into a 68-byte buffer) while the driver tests were being written. It is fixed, and the test stays.
+
+The firmware adds 13 tests in QEMU (`make rtos-test`), run on 22 Dec 2026 with gcc 14.2 and QEMU 10.2.1: all pass.
 
 ## Layout
 
@@ -158,7 +161,8 @@ models/            simulated chips the drivers talk to
 tests/             unit tests and a tiny test harness (minitest.h)
 fuzz/              fuzz target, replay tool, recorded corpus
 examples/          demos and the diagram printer
-tools/             vcan demo, mutation check, coverage summary
+firmware/          FreeRTOS firmware for QEMU (Cortex-M3)
+tools/             vcan demo, mutation check, coverage summary, QEMU tests
 docs/              DESIGN, LIMITS, TRACE-FORMAT, QA, sample logs
 ```
 
