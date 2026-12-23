@@ -5,6 +5,7 @@
 #   make nomalloc    prove the library never links malloc, free or friends
 #   make fuzz-replay run the recorded fuzz corpus through the decoder
 #   make fuzz        libFuzzer (needs clang) for 60 seconds
+#   make rta         CAN response time bounds against the simulated bus
 #   make examples    build the demo programs
 #   make all-checks  everything above except the long fuzz
 
@@ -138,6 +139,25 @@ examples: $(EXAMPLES)
 
 $(BUILD)/vcan_demo: tools/vcan_demo.c $(BUILD)/libcanlite.a
 	$(CC) $(WARN) $(INC) -D_POSIX_C_SOURCE=200809L -O2 -g $< $(BUILD)/libcanlite.a -o $@
+
+# --- CAN response time analysis against the simulated bus (Python 3, no packages) ---
+
+RTA_SETS ?= 2000
+RTA_JOBS ?= 4
+RTA_OUT ?= $(BUILD)/can-rta.json
+
+$(BUILD)/can_sched_sim: tools/can_sched_sim.c $(BUILD)/libcanlite.a
+	$(CC) $(WARN) $(INC) -O2 -g $< $(BUILD)/libcanlite.a -o $@
+
+.PHONY: rta rta-test rta-figure
+rta-test: $(BUILD)/can_sched_sim
+	python3 -m unittest discover -s tests -p 'test_can_rta*.py' -v
+
+rta: $(BUILD)/can_sched_sim
+	python3 tools/can_rta_check.py --sets $(RTA_SETS) --jobs $(RTA_JOBS) --out $(RTA_OUT)
+
+rta-figure:
+	python3 tools/can_rta_figure.py docs/can-rta.json docs/can-rta.svg
 
 all-checks: test nomalloc fuzz-replay lint
 

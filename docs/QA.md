@@ -4,14 +4,14 @@ What was run, where, and what came out. Every number here was read off a real ru
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 93 tests, 42,556 checks, 0 failures |
+| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 97 tests, 42,643 checks, 0 failures |
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
 | No heap in the library | `make nomalloc` | 11 objects, no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
-| Line coverage by the unit tests | `make coverage` | 95.6% of 2,140 library lines (gcc and gcov) |
+| Line coverage by the unit tests | `make coverage` | 95.7% of 2,176 library lines (gcc and gcov) |
 | Fuzz corpus replay | `make fuzz-replay` | 122 recorded files and 200,000 seeded inputs, sanitizers on, no property broken |
 | libFuzzer | `make fuzz FUZZ_SECONDS=45` | 1,621,601 inputs in 46 seconds, no crash, no property broken |
-| Mutation check | `make mutation` | 28 mutants, 28 caught by the unit tests (fuzz replay also caught 5; the 10 added on 22 Dec cover the sensor model, the flash model and I2C bus clear) |
+| Mutation check | `make mutation` | 30 mutants, 30 caught by the unit tests (12 were added on 22 Dec: sensor model, flash model, I2C bus clear, CAN send queue and idle time) |
 | Kernel interop | `tools/vcan_demo.sh` | raw frames: 6 of 6 arrive unchanged; ISO-TP against the Linux kernel's ISO-TP: 22 of 22 runs pass, ALL PASSED |
 | CI (GitHub Actions, ubuntu-latest) | push to main | test, nomalloc, fuzz-replay and lint pass; the vcan step prints SKIP there (no vcan module on that runner) |
 
@@ -32,7 +32,7 @@ What was run, where, and what came out. Every number here was read off a real ru
 
 ## How the mutation check works
 
-`tools/mutation-check.sh` copies the repo to a scratch folder, makes one deliberate bug (for example "skip the CRC comparison", "use 0x1685A as the CRC-17 polynomial", "the I2C master ignores that it lost arbitration", "swap the SPI slave's leading and trailing edges"), and runs the checks. The 18 bugs are listed in the script. They are bugs chosen by hand, so "18 of 18" means the tests are sensitive to those mistakes and says nothing about mistakes nobody thought of.
+`tools/mutation-check.sh` copies the repo to a scratch folder, makes one deliberate bug (for example "skip the CRC comparison", "use 0x1685A as the CRC-17 polynomial", "the I2C master ignores that it lost arbitration", "swap the SPI slave's leading and trailing edges"), and runs the checks. The 30 bugs are listed in the script. They are bugs chosen by hand, so "30 of 30" means the tests are sensitive to those mistakes and says nothing about mistakes nobody thought of.
 
 The fuzz replay catches only bugs where the decoder and encoder disagree. A bug that is the same on both sides, like a wrong table entry or a wrong polynomial, is invisible to it and is caught by the unit tests (the published CRC check values and the DLC table test).
 
@@ -51,3 +51,11 @@ Ubuntu (WSL2), arm-none-eabi-gcc 14.2.1, QEMU 10.2.1, FreeRTOS V11.3.3.
 - `make rtos-test`: 13 tests in QEMU, 0 failures.
 - `make test`: 94 tests, 42,568 checks, 0 failures (one new test for the one-byte sensor config).
 - `make nomalloc`, `make fuzz-replay`, `make lint`: clean. `lint` covers the firmware for formatting only.
+
+## 22 December 2026: CAN response times
+
+Ubuntu (WSL2), gcc 15.2, Python 3.14.
+
+- `make rta RTA_SETS=5000 RTA_OUT=docs/can-rta.json`: 5,000 sets, 42,213 messages, 3,268,983 frames, no response above its bound, no frame longer than the formula. CI repeats this run and fails if `docs/can-rta.json` or the figure changes.
+- In the worst-case runs, 148 of 42,213 messages stayed more than one bit time below the bound with real frame lengths. The bound counts a more urgent message queued up to one bit time after the frame starts, and the simulator has no such overlap. With that margin cut to 1 ns, 30 messages are left. In the first 1,500 sets there were 7 of these. In all 7 a message arrived at the very nanosecond another frame started, where the bound counts it and the simulated run (which releases 1 ns later) does not.
+- `make test`: 97 tests, 42,643 checks, 0 failures. Three new tests for the priority send queue and idle time.

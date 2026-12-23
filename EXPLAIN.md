@@ -8,13 +8,14 @@ The code was written with Claude Code (an AI assistant) under your direction. Sa
 
 Run these in order. Each one shows one idea.
 
-1. `make test` and look at the last line: `94 tests, 42568 checks, 0 failures`. The tests run with AddressSanitizer (finds memory bugs) and UBSan (finds undefined behaviour).
+1. `make test` and look at the last line: `97 tests, 42643 checks, 0 failures`. The tests run with AddressSanitizer (finds memory bugs) and UBSan (finds undefined behaviour).
 2. `make examples && build/waveforms can`. You see one CAN frame cut into fields, with the stuff bits in brackets. Open `src/can.c` and find `enc_bit`. That function is the stuffing rule: after five equal bits it adds the opposite bit.
 3. `build/can_bus_demo`. Read the log from the top. Find the first frame `1014...` (ISO-TP first frame), the flow control `3003..`, the error frames `20000088`, and the line "node 0 is now bus-off".
 4. `build/waveforms i2c` and `build/waveforms spi`. Look at the labels under the I2C picture. Look at how MOSI changes in mode 0 versus mode 1.
 5. `build/sensor_demo trace.txt` then `cat trace.txt`. That is what a logic analyser would decode. Match each line to a part of `drivers/temp_sensor.c`.
 6. `tools/vcan_demo.sh`. Real Linux kernel code receives and sends messages with canlite's ISO-TP. All lines say PASS.
 7. `tools/mutation-check.sh isotp-sequence-number-wrong`. It breaks the code on purpose in a scratch copy and shows the tests notice.
+8. `make rta RTA_SETS=300`. Python computes how late each CAN message can be, and the simulated bus tries to break that number. Read "How late can a CAN message be?" below.
 
 ## The firmware
 
@@ -109,13 +110,55 @@ One rule matters: when an edge happens, whoever samples sees the value from just
 - **Bounded everything.** Retries, waits and queue sizes all have a limit, so nothing can hang or grow without end.
 - **A HAL.** The drivers talk to the bus through function pointers, so the same driver could run on a real chip.
 
+## How late can a CAN message be?
+
+Files: `tools/can_rta.py` (the maths, about 100 lines), `tools/can_rta_check.py` (the comparison), `tools/can_sched_sim.c` (plays timed frames on the bus). Built with Claude Code, like the rest.
+
+**The problem.** A brake message must arrive in time, every time. Watching the bus for an hour does not tell you the worst case. So you compute a bound.
+
+**Words.** Period T: the shortest time between two events of one message. Jitter J: how late the frame may be queued after its event. C: the longest time the frame takes on the wire. Response time: from the event to the end of the frame.
+
+**The computation for one message, step by step** (`response_bound`):
+
+1. *Blocking.* CAN never interrupts a frame. If a less urgent frame has just started, you wait for it. Take the longest one.
+2. *Interference.* Every more urgent message goes before you. In a time `w`, a message with period T can be queued at most `ceil((w + J) / T)` times.
+3. *Fixed point.* The wait depends on how many urgent frames arrive during the wait. So guess, compute, use the result as the next guess, and stop when it does not change (`fixed_point`).
+4. *Busy period.* The longest stretch in which the bus never gets free for a less urgent message. Several instances of your own message can fall in it.
+5. *Every instance.* Do steps 2 and 3 for each instance in the busy period and keep the largest response.
+
+**Why step 5 matters.** The older analysis did only the first instance. In the picture in the README, the first C goes out at 2 and blocks A, which was queued at 2.5. That A is pushed back, into the time of the second C. So the second C is later than the first: 3.5 frame times, not 3.
+
+**Worst frame length.** One stuff bit after 5 equal bits, then one every 4, because the stuff bit itself starts the next run. For an 11-bit id and `s` bytes that gives `55 + 10 s` bits, with the 3 bits of intermission.
+
+**How it is tested.** For each random set the bus plays the critical instant: a long less urgent frame starts, 1 ns later everything else is queued at once. It also plays random start times. No response may be above its bound. Then the same data is compared with five copies of the analysis that have a bug in them.
+
+**What had to be added to the simulator.** Three things were already there: arbitration bit by bit, exact stuff bits, 3 bits between frames. Two were missing: idle time (`can_bus_idle_until`), and a send queue ordered by priority (`can_bus_set_tx_priority`).
+
+### Interview questions
+
+**"Why not just measure it?"** With random start times the longest response seen was about half of the bound (median 50.6%). The worst case needs everything to line up. A measurement can easily miss it.
+
+**"What is the critical instant?"** The release pattern that gives the longest wait: a less urgent frame has just started, and then your message and all more urgent ones are queued at the same moment, and come back as often as they can.
+
+**"How can a low priority message delay a high priority one?"** A frame on the wire is never interrupted. So the delay is at most one frame, the longest less urgent one.
+
+**"What was wrong with the older analysis?"** It took the first instance for the worst one. That is true if you can interrupt, but a CAN frame cannot be interrupted, so your own first frame can push urgent work into your second one. On the simulated bus the second C took 3.416 ms where the older bound said 3.000 ms.
+
+**"How do you know the bound is not just very loose?"** I put the real frame lengths in the same formula. Then 42,065 of 42,213 messages came within one bit time of the bound. What is left with the standard formula is mostly the stuff bits.
+
+**"Which planted bug was hardest to catch?"** Looking at only the first instance. Only 22 of 5,000 random sets showed it, and random start times never did. That is why the published example is a test of its own. The missing one-bit margin is caught for a blunt reason: without it the formula for the least urgent message starts at a wait of zero and stays there.
+
+**"When does the bound not hold?"** When a node sends its frames in the order they were queued. An urgent frame then waits behind a slow one in its own node. In the simulation 4,345 of 5,000 sets went above the bound that way. It also does not cover errors and retransmission.
+
+**"Does zero violations prove it?"** No. It shows I could not break it in 3.27 million frames. The argument that it always holds is in the paper. The simulation checks my code, and that the bus model and the formula mean the same thing.
+
 ## Questions you may get, and honest answers
 
 **"Did you run this on hardware?"** No. It is all simulated. The only real software it meets is the Linux kernel's ISO-TP over a virtual CAN interface. I can explain what that proves and what it does not: the framing logic agrees with the kernel's; it says nothing about timing, voltages or electrical behaviour.
 
 **"What is the hardest bug you hit?"** Two good ones. (1) AddressSanitizer found a buffer overflow in my flash driver: a page program is 260 bytes and the answer buffer was 68. (2) The I2C master decided the bus was free whenever both wires were high, but both wires are high between bits too, so a second master jumped in. The fix is to track START and STOP.
 
-**"How do you know the tests are good?"** Three ways. The CRCs match published values. The decoder is fuzzed against the encoder. And `tools/mutation-check.sh` makes 18 deliberate bugs, and the tests catch all 18. One bug was not caught at first (a sender ignoring block size), so I wrote a test for it. The 18 bugs are ones I chose, so this only shows the tests notice those kinds of mistakes.
+**"How do you know the tests are good?"** Three ways. The CRCs match published values. The decoder is fuzzed against the encoder. And `tools/mutation-check.sh` makes 30 deliberate bugs, and the tests catch all 30. One bug was not caught at first (a sender ignoring block size), so I wrote a test for it. The 30 bugs are ones I chose, so this only shows the tests notice those kinds of mistakes.
 
 **"What would you do on real hardware?"** Replace the HAL function pointers with the chip's I2C and SPI peripheral code. Check bit timing and sample points with a logic analyser. Check the driver against the real part's datasheet, since my models are from memory. Add the data-phase bit-rate switch and the stuff-count field for real FD.
 

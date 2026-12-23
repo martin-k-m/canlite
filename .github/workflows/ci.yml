@@ -20,6 +20,19 @@ jobs:
       - name: vcan interop (skips itself if the runner has no vcan)
         run: tools/vcan_demo.sh
 
+  # CAN response time bounds against the simulated bus. The full run is repeated and must
+  # give the committed numbers and figure.
+  rta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests
+        run: make rta-test
+      - name: 5000 random message sets
+        run: make rta RTA_SETS=5000 RTA_OUT=docs/can-rta.json
+      - name: Same numbers and figure as in the repository
+        run: make rta-figure && git diff --exit-code docs/
+
   # The FreeRTOS firmware, built for Cortex-M3 and tested in QEMU. No hardware.
   qemu:
     runs-on: ubuntu-latest
