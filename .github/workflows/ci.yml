@@ -31,3 +31,28 @@ jobs:
         run: |
           build/tracelite check --period 0x100:10ms tests/data/canlite-bus-demo.log || test $? -eq 1
           build/tracelite check tests/data/canlite-i2c-sensor.trace
+          build/tracelite decode --dbc examples/rover.dbc examples/rover.log || test $? -eq 1
+
+  # tracelite's DBC decoding against the cantools library, and the same comparison with two bugs
+  # planted on purpose. The committed counts and figure must be what this run produces.
+  dbc-compare:
+    runs-on: ubuntu-24.04
+    env:
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cantools (the reference decoder)
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -r scripts/requirements.txt
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTRACELITE_BUILD_TESTS=OFF -DTRACELITE_BUILD_BENCH=OFF
+          cmake --build build -j 4
+      - name: Compare, and check that both planted bugs are caught
+        run: /tmp/venv/bin/python scripts/cantools_compare.py --plant --results build/dbc-compare.json
+      - name: The committed counts and figure match this run
+        run: |
+          diff docs/dbc-compare.json build/dbc-compare.json
+          python3 scripts/dbc_figure.py build/dbc-compare.json build/dbc-compare.svg
+          diff docs/dbc-compare.svg build/dbc-compare.svg

@@ -51,6 +51,8 @@ add_library(tracelite STATIC
   src/rules.cpp
   src/stats.cpp
   src/report.cpp
+  src/dbc.cpp
+  src/decode.cpp
   src/cli.cpp)
 target_include_directories(tracelite PUBLIC include)
 target_compile_features(tracelite PUBLIC cxx_std_20)
@@ -87,7 +89,8 @@ if(TRACELITE_BUILD_TESTS)
   add_executable(tracelite_tests ${TEST_SOURCES})
   target_include_directories(tracelite_tests SYSTEM PRIVATE "${DOCTEST_INCLUDE_DIR}")
   target_compile_definitions(tracelite_tests PRIVATE
-    TRACELITE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+    TRACELITE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+    TRACELITE_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
   target_link_libraries(tracelite_tests PRIVATE tracelite tracelite_options)
   add_test(NAME tracelite_tests COMMAND tracelite_tests)
 endif()
@@ -104,4 +107,9 @@ if(TRACELITE_BUILD_FUZZ)
   target_compile_options(tracelite_fuzz PRIVATE -fsanitize=fuzzer,address,undefined)
   target_link_options(tracelite_fuzz PRIVATE -fsanitize=fuzzer,address,undefined)
   target_link_libraries(tracelite_fuzz PRIVATE tracelite)
+
+  add_executable(tracelite_fuzz_dbc fuzz/fuzz_dbc.cpp)
+  target_compile_options(tracelite_fuzz_dbc PRIVATE -fsanitize=fuzzer,address,undefined)
+  target_link_options(tracelite_fuzz_dbc PRIVATE -fsanitize=fuzzer,address,undefined)
+  target_link_libraries(tracelite_fuzz_dbc PRIVATE tracelite)
 endif()

@@ -48,6 +48,17 @@ MUTANTS = [
     ("stats-min-wrong-way", "include/tracelite/stats.hpp", "x < min_ ? x : min_", "x > min_ ? x : min_"),
     ("ring-no-overwrite-advance", "include/tracelite/ring_buffer.hpp", "if (size_ == N) {\n            head_ = (head_ + 1) % N;", "if (size_ == N) {\n            head_ = (head_ + 2) % N;"),
     ("ring-index-ignores-head", "include/tracelite/ring_buffer.hpp", "return data_[(head_ + index) % N];", "return data_[index % N];"),
+    ("dbc-motorola-bit-order", "src/decode.cpp", "raw = (raw << 1U) | bit(n);", "raw = (raw << 1U) | bit(n ^ 7U);"),
+    ("dbc-motorola-length", "src/decode.cpp", "return first + s.length - 1;", "return first + s.length;"),
+    ("dbc-sign-only-below-32", "src/decode.cpp", "s.length < 64 &&", "s.length < 32 &&"),
+    ("dbc-short-frame-boundary", "src/decode.cpp", "if (bytes_needed(signal) > data.size()) {", "if (bytes_needed(signal) >= data.size()) {"),
+    ("dbc-range-no-slack", "src/decode.cpp", "value > s.maximum + slack;", "value > s.maximum;"),
+    ("dbc-range-zero-zero", "include/tracelite/dbc.hpp", "minimum != 0.0 || maximum != 0.0", "minimum != 0.0 && maximum != 0.0"),
+    ("dbc-ignore-extended", "src/decode.cpp", "dbc_->find(frame.id, frame.extended)", "dbc_->find(frame.id, false)"),
+    ("dbc-report-every-frame", "src/decode.cpp", "if (!state.outside) {", "if (r.outside) {"),
+    ("dbc-fit-check", "src/dbc.cpp", "bytes_needed(s) > message.size", "bytes_needed(s) > message.size + 1"),
+    ("dbc-float-accepted", "src/dbc.cpp", "if (type != 0) {", "if (type > 1) {"),
+    ("dbc-bad-line-ignored", "src/dbc.cpp", "} else if (in_block) {", "} else if (in_block && keyword.empty()) {"),
 ]
 
 

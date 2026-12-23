@@ -6,7 +6,7 @@ Read this before trusting a result.
 
 - tracelite reads log files. It was never run against a live bus, a real CAN transceiver, a real I2C part or a bus analyser.
 - The inputs it was tested on are: three logs from canlite (a simulator), one `candump -L` capture of a Linux virtual CAN interface (`vcan0`) running the kernel's ISO-TP, and one hand-written I2C trace with faults (`examples/i2c-faults.trace`). None is a recording of a real vehicle or board.
-- The rules were checked by unit tests (95 test cases) written from the rules' own definitions. No real-world capture has been used to check that the rules are right. Expect false alarms and misses on real logs.
+- The rules were checked by unit tests written from the rules' own definitions. No real-world capture has been used to check that the rules are right. Expect false alarms and misses on real logs.
 
 ## Formats it understands
 
@@ -34,9 +34,22 @@ Read this before trusting a result.
 - No bus load or arbitration analysis.
 - No ISO-TP, UDS, J1939, CANopen or any protocol above the frame. ISO-TP frames show up as ordinary frames.
 - No SPI. (canlite has SPI, tracelite does not read it.)
-- No DBC files, no signal decoding.
+- DBC signal decoding is in the `decode` command only; `check` and `stats` do not read DBC files (see below).
 - No live capture: it reads files and standard input, it does not open a socket.
 - Single thread. Memory for the CAN rules grows with the number of different ids and interfaces, not with log length; the findings list grows with the number of problems. Only `time-order` limits itself (it stops after five reports); the other rules do not cap a flood of findings.
+
+## DBC decoding (`decode`)
+
+- Only `BO_` (message) and `SG_` (signal) lines are used. Value tables (`VAL_`), comments and attributes are skipped, so an enumeration prints as a number.
+- **The whole file is refused**, with a line number, if it has: multiplexed signals (`M`, `m0`), extended multiplexing (`SG_MUL_VAL_`), floating point signals (`SIG_VALTYPE_`), a message longer than 64 bytes (some J1939 files), more than 512 signals in one message, a `[min|max]` with min above max, or a signal that does not fit in its message.
+- Overlapping signals are accepted and each is decoded. cantools' strict mode refuses them.
+- Outside a `BO_` block, a line it does not know is skipped without a message. So a damaged `BO_` keyword is only noticed because the `SG_` lines under it are then outside a block.
+- The DBC applies to every interface in the log. There is no way to give one DBC per bus.
+- The physical value is a `double`. Above 2^53 (long signals) it is rounded; the `raw` field in JSON output is exact.
+- The range check is done in `double` with a tolerance of 1/1000 of a step (the factor). A `[0|0]` means no range, as in cantools. So a signal whose real range is exactly zero is never reported.
+- A finding is made when a signal leaves its range, not for every frame it stays outside; the total comes at the end.
+- A unit that is not valid UTF-8 is read as Latin-1. Control characters become `?`.
+- **Not verified against real DBC files.** The comparison with cantools uses DBC files written by the test script and by cantools itself, and the only other one is the made-up `examples/rover.dbc`. Files from Vector tools or real vehicles and robots may use forms this parser has never seen.
 
 ## Numbers
 

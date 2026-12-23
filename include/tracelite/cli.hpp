@@ -18,7 +18,7 @@ inline constexpr std::string_view kVersion = "0.1.0";
 inline constexpr int kExitOk = 0;       // no finding at or above the --fail-on level
 inline constexpr int kExitFindings = 1; // there is a finding at or above the level (or a line
                                         // that could not be parsed)
-inline constexpr int kExitUsage = 2;    // bad arguments, or a file that cannot be read
+inline constexpr int kExitUsage = 2;    // bad arguments, a file that cannot be read, or a bad DBC
 
 // args does not include the program name. `in` is used for the file name "-".
 int run_cli(std::span<const std::string_view> args, std::istream &in, std::ostream &out,

@@ -1,6 +1,6 @@
 # tracelite
 
-A small C++20 tool that reads CAN and I2C trace logs, turns every line into a typed event, and checks the events against timing and protocol rules: message rate, late or missing messages, missing ACK, error storms, bus-off, duplicate ids.
+A small C++20 tool that reads CAN and I2C trace logs, turns every line into a typed event, and checks the events against timing and protocol rules: message rate, late or missing messages, missing ACK, error storms, bus-off, duplicate ids. With a DBC file it also decodes the signals in the CAN frames and reports values outside their limits.
 
 **It reads text logs. It has never touched a CAN bus, a transceiver, an I2C part or a bus analyser.** The sample logs come from [canlite](https://github.com/martin-k-m/canlite) (a simulator I wrote earlier), one capture comes from a Linux virtual CAN interface (`vcan0`), and one is hand-written. The rules are checked by unit tests, not against real vehicle or board captures. See [docs/LIMITS.md](docs/LIMITS.md) for what it does and does not understand.
 
@@ -13,12 +13,12 @@ You need a C++20 compiler with `std::format`, CMake 3.24+ and network access onc
 ```sh
 git clone https://github.com/martin-k-m/tracelite.git && cd tracelite
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 4
-build/tracelite_tests                                          # 95 test cases
+build/tracelite_tests                                          # 113 test cases
 build/tracelite check --period 0x100:10ms tests/data/canlite-bus-demo.log
 build/tracelite check examples/i2c-faults.trace
 ```
 
-Also: `build/tracelite stats FILE`, `build/tracelite dump FILE`, `build/tracelite_bench` (benchmark), `sh scripts/check.sh` (sanitizers, format, cppcheck, clang-tidy). A file name of `-` reads standard input, so it works in a pipe: `candump -L can0 | tracelite check -` (the live-capture part is untested here; only files and pipes of text were tested).
+Signals: `build/tracelite decode --dbc examples/rover.dbc examples/rover.log` ([below](#decode-signals-with-a-dbc-file)). Also: `build/tracelite stats FILE`, `build/tracelite dump FILE`, `build/tracelite_bench` (benchmark), `sh scripts/check.sh` (sanitizers, format, cppcheck, clang-tidy). A file name of `-` reads standard input, so it works in a pipe: `candump -L can0 | tracelite check -` (the live-capture part is untested here; only files and pipes of text were tested).
 
 ## What you will see
 
@@ -71,6 +71,52 @@ $ tracelite stats tests/data/canlite-bus-demo.log
 
 `--format json` prints the findings as JSON for other tools. `dump` prints each event in a typed form.
 
+## Decode signals with a DBC file
+
+A DBC file says which bits of which CAN message are which signal. `examples/rover.dbc` describes a small rover bus (motor speeds, battery, wheel encoders). **It is made up**: the ids, scaling and limits were invented for this demo, and `examples/rover.log` was encoded from chosen values with cantools. No robot was involved.
+
+```
+$ tracelite decode --dbc examples/rover.dbc examples/rover.log
+  0.000000 can0 Heartbeat.Counter = 1
+  ...
+  0.101000 can0 MotorStatus.MotorCurrent = 42.5 A  <-- outside [0|40]
+  0.102000 can0 BatteryStatus.PackVoltage = 19.2 V  <-- outside [19.8|25.2]
+  ...
+  [error] 0.101000 can-signal-range: MotorStatus.MotorCurrent = 42.5 A is outside [0|40] on can0
+  [error] 0.102000 can-signal-range: BatteryStatus.PackVoltage = 19.2 V is outside [19.8|25.2] on can0
+  [info] 0.202000 can-signal-range: BatteryStatus.PackVoltage on can0: 2 of 5 values were outside [19.8|25.2]
+  [warning] 0.402000 can-signal-length: BatteryStatus has 4 data bytes on can0, the DBC says 6: 1 of its 3 signals cannot be decoded
+summary: 20 lines, 14 frames decoded, 1 with an id not in the DBC, 40 values (3 outside their range), 0 lines not understood; findings: 0 critical, 2 error, 1 warning, 1 info
+```
+
+The exit code is 1 when a value is outside its `[min|max]` (change it with `--fail-on`). `--format json` gives each value with its raw number.
+
+Supported: `BO_` and `SG_` lines, start bit, length 1 to 64, Intel and Motorola byte order, signed and unsigned, factor, offset, `[min|max]`, units, 11-bit and 29-bit ids, CAN-FD sizes up to 64 bytes. Refused with the line number, so that nothing is decoded wrongly: multiplexed signals, floating point signals, messages over 64 bytes. [docs/LIMITS.md](docs/LIMITS.md) has the full list.
+
+### Checked against cantools
+
+[cantools](https://github.com/cantools/cantools) is a widely used Python library that does the same job and shares no code with tracelite. `scripts/cantools_compare.py` writes random DBC files and random frames, decodes them with both, and compares the raw and the scaled value of every signal. Every second DBC file is written out again by cantools first, so the parser also meets a second DBC writer. CI reruns it.
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt
+.venv/bin/python scripts/cantools_compare.py --plant --results docs/dbc-compare.json
+python3 scripts/dbc_figure.py
+```
+
+One run: 1,000 DBC files, 7,884 signals, 236,940 frames (19,169 of them shorter than the DBC says), every length from 1 to 64 bits in both byte orders, signed and unsigned.
+
+| Build | Signal decodes | Disagree with cantools |
+|---|---|---|
+| As committed | 442,202 | 0 |
+| Planted bug: Motorola bits mirrored inside each byte | 442,202 | 206,426 |
+| Planted bug: sign extension only below 32 bits | 442,202 | 53,753 |
+
+The raw values of the committed build are all identical to cantools'. 4,774 scaled values differ only in the last digits (within 1e-12 relative), all from signals of 49 bits or more; tracelite computes them in `double`. The range findings on 135,103 of the values were also checked against exact fractions: 0 wrong.
+
+![Three grids, one per build: the committed code agrees with cantools at every signal length; each planted bug shows up in red](docs/dbc-compare.svg)
+
+This shows that the two decoders agree on these generated inputs. It does not show that either is right for a real vehicle, and no DBC file from a real vehicle or robot was tried.
+
 ## The rules
 
 | Rule | Reports |
@@ -83,6 +129,8 @@ $ tracelite stats tests/data/canlite-bus-demo.log
 | `i2c-ack` | an address nobody answers, a write byte the device refuses |
 | `i2c-protocol` | data with no START, empty transactions, a log that ends mid-transaction |
 | `i2c-timing` | bytes closer together than a 400 kHz clock allows, bytes much slower than the rest (clock stretching) |
+| `can-signal-range` | a decoded value outside its DBC `[min|max]` (`decode` only) |
+| `can-signal-length` | a frame shorter than the DBC says (`decode` only) |
 
 Severity is `info`, `warning`, `error` or `critical`.
 
@@ -99,17 +147,18 @@ All measured on 21 December 2026 on one laptop (Intel Core Ultra 9 285H, WSL2 Ub
 
 The ring buffer number is a micro-benchmark of one access pattern, not a general claim. Run `build/tracelite_bench` to repeat it.
 
-Tests: 95 test cases, 15,864 assertions, run under AddressSanitizer and UBSan and in an optimised build. See [docs/QA.md](docs/QA.md) for the fuzzing run and the lint results.
+Tests: 113 test cases, 16,295 assertions, run under AddressSanitizer and UBSan and in an optimised build. See [docs/QA.md](docs/QA.md) for the fuzzing run and the lint results.
 
 ## Layout
 
 ```
-include/tracelite/   headers: events, result, ring_buffer, parse, finding, rules, stats, checker, report, cli
-src/                 parser, rules, statistics, report, command line
+include/tracelite/   headers: events, result, ring_buffer, parse, finding, rules, stats, checker, dbc, decode, report, cli
+src/                 parser, rules, statistics, DBC reader, signal decoding, report, command line
 tests/               doctest tests and the three canlite sample logs (tests/data)
+scripts/             lint, coverage, mutation check, comparison with cantools and its figure
 bench/               benchmark
-fuzz/                libFuzzer target (needs clang)
-examples/            a hand-written I2C trace with faults
+fuzz/                libFuzzer targets (need clang)
+examples/            a hand-written I2C trace with faults; a made-up rover DBC file and log
 docs/                LIMITS.md, DESIGN.md, QA.md
 ```
 

@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "tracelite/checker.hpp"
+#include "tracelite/dbc.hpp"
+#include "tracelite/decode.hpp"
 #include "tracelite/parse.hpp"
 #include "tracelite/report.hpp"
 
@@ -41,10 +43,11 @@ std::vector<std::string_view> split(std::string_view s, char sep) {
 }
 
 constexpr std::string_view kUsage =
-    R"(tracelite: check CAN and I2C trace logs
+    R"(tracelite: check CAN and I2C trace logs, and decode CAN signals with a DBC file
 
 usage:
   tracelite check [options] FILE...    report problems found in the logs
+  tracelite decode --dbc DBC FILE...   print signal values; report any outside [min|max]
   tracelite stats FILE...              counts and timing per CAN id and I2C address
   tracelite dump FILE...               print every event in a typed, readable form
   tracelite --version | --help
@@ -60,17 +63,22 @@ check options:
   --i2c-max-khz N           report I2C bytes faster than N kHz (default 400)
   --fail-on LEVEL           exit 1 at this level or worse: info, warning, error (default),
                             critical
-  --format text|json        output format for check (default text)
+  --format text|json        output format (default text)
+
+decode options:
+  --dbc FILE                the DBC file that describes the signals (required)
+  --fail-on LEVEL, --format text|json    as for check; a value outside [min|max] is an error
 
 exit codes: 0 fine, 1 findings at or above --fail-on (or lines not understood), 2 usage error
-or unreadable file.
+or unreadable file or DBC file.
 )";
 
-enum class Command : std::uint8_t { Check, Stats, Dump };
+enum class Command : std::uint8_t { Check, Decode, Stats, Dump };
 
 struct Options {
     Command command{Command::Check};
     std::vector<std::string> files;
+    std::string dbc; // decode only
     Config config;
     Severity fail_on{Severity::Error};
     bool json{false};
@@ -102,6 +110,8 @@ ArgResult parse_args(std::span<const std::string_view> args) {
     Options opt;
     if (first == "check") {
         opt.command = Command::Check;
+    } else if (first == "decode") {
+        opt.command = Command::Decode;
     } else if (first == "stats") {
         opt.command = Command::Stats;
     } else if (first == "dump") {
@@ -118,10 +128,20 @@ ArgResult parse_args(std::span<const std::string_view> args) {
             }
             return args[++i];
         };
-        if (a == "--rate" || a == "--period" || a == "--storm" || a == "--i2c-max-khz" ||
-            a == "--fail-on" || a == "--format") {
-            if (opt.command != Command::Check) {
+        const bool check_only =
+            a == "--rate" || a == "--period" || a == "--storm" || a == "--i2c-max-khz";
+        const bool report_option = a == "--fail-on" || a == "--format";
+        if (check_only || report_option || a == "--dbc") {
+            if (check_only && opt.command != Command::Check) {
                 result.error = std::string(a) + " is only for the check command";
+                return result;
+            }
+            if (report_option && opt.command != Command::Check && opt.command != Command::Decode) {
+                result.error = std::string(a) + " is only for the check and decode commands";
+                return result;
+            }
+            if (a == "--dbc" && opt.command != Command::Decode) {
+                result.error = "--dbc is only for the decode command";
                 return result;
             }
             const auto v = value();
@@ -129,7 +149,13 @@ ArgResult parse_args(std::span<const std::string_view> args) {
                 result.error = std::string(a) + " needs a value";
                 return result;
             }
-            if (a == "--rate") {
+            if (a == "--dbc") {
+                if (!opt.dbc.empty() || v->empty()) {
+                    result.error = "--dbc needs one file name, once";
+                    return result;
+                }
+                opt.dbc = std::string(*v);
+            } else if (a == "--rate") {
                 auto r = parse_rate_spec(*v);
                 if (!r) {
                     result.error = "--rate: " + r.error().message;
@@ -199,6 +225,10 @@ ArgResult parse_args(std::span<const std::string_view> args) {
         result.error = "no file given";
         return result;
     }
+    if (opt.command == Command::Decode && opt.dbc.empty()) {
+        result.error = "decode needs --dbc FILE";
+        return result;
+    }
     if (const std::string problem = opt.config.validate(); !problem.empty()) {
         result.error = problem;
         return result;
@@ -223,6 +253,26 @@ bool read_input(const std::string &path, std::istream &stdin_stream, std::string
         return false;
     }
     return true;
+}
+
+int run_decode(const Options &opt, const Dbc &dbc, const std::string &path, const std::string &text,
+               std::ostream &out) {
+    SignalDecoder decoder(dbc);
+    FindingSink findings;
+    DecodeWriter writer(out, opt.json);
+    writer.begin(path);
+    const ParseSummary parse = parse_text(text, [&](const Event &event) {
+        if (const auto *frame = std::get_if<CanFrame>(&event)) {
+            for (const Reading &reading : decoder.decode(*frame, findings)) {
+                writer.value(*frame, reading);
+            }
+        }
+    });
+    decoder.finish(findings);
+    findings.sort_by_time();
+    writer.end(parse, findings, decoder);
+    const bool parse_fails = parse.error_count > 0 && opt.fail_on <= Severity::Error;
+    return (findings.count_at_least(opt.fail_on) > 0 || parse_fails) ? kExitFindings : kExitOk;
 }
 
 int run_one(const Options &opt, const std::string &path, const std::string &text,
@@ -340,6 +390,24 @@ int run_cli(std::span<const std::string_view> args, std::istream &in, std::ostre
         return kExitUsage;
     }
     const Options &opt = *parsed.options;
+    Dbc dbc;
+    if (opt.command == Command::Decode) {
+        std::string dbc_text;
+        if (!read_input(opt.dbc, in, dbc_text, err)) {
+            return kExitUsage;
+        }
+        Result<Dbc> loaded = parse_dbc(dbc_text);
+        if (!loaded) {
+            const ParseError &e = loaded.error();
+            err << "tracelite: " << opt.dbc << ": ";
+            if (e.line > 0) {
+                err << "line " << e.line << ": ";
+            }
+            err << e.message << "\n";
+            return kExitUsage;
+        }
+        dbc = std::move(loaded).value();
+    }
     int exit_code = kExitOk;
     bool first = true;
     for (const std::string &path : opt.files) {
@@ -351,7 +419,9 @@ int run_cli(std::span<const std::string_view> args, std::istream &in, std::ostre
             out << "\n";
         }
         first = false;
-        exit_code = std::max(exit_code, run_one(opt, path, text, out));
+        const int code = opt.command == Command::Decode ? run_decode(opt, dbc, path, text, out)
+                                                        : run_one(opt, path, text, out);
+        exit_code = std::max(exit_code, code);
     }
     return exit_code;
 }

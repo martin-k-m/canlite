@@ -89,15 +89,27 @@ class JsonChecker {
         }
         return number();
     }
-    bool number() {
+    bool digits() {
         const std::size_t start = pos_;
-        if (pos_ < s_.size() && s_[pos_] == '-') {
-            ++pos_;
-        }
         while (pos_ < s_.size() && std::isdigit(static_cast<unsigned char>(s_[pos_])) != 0) {
             ++pos_;
         }
         return pos_ > start;
+    }
+    // -12, 6.5, 1e+300
+    bool number() {
+        static_cast<void>(literal("-"));
+        if (!digits()) {
+            return false;
+        }
+        if (literal(".") && !digits()) {
+            return false;
+        }
+        if (literal("e") || literal("E")) {
+            static_cast<void>(literal("+") || literal("-"));
+            return digits();
+        }
+        return true;
     }
     bool string() {
         ++pos_; // opening quote
@@ -442,4 +454,111 @@ TEST_CASE("to_string of every enum value, and of a value that is not one") {
     CHECK(to_string(NodeState::BusOff) == "bus-off");
     CHECK(to_string(static_cast<NodeState>(99)) == "unknown");
     CHECK(to_string(static_cast<Severity>(99)) == "unknown");
+}
+
+// ---- decode ------------------------------------------------------------------------------------
+
+namespace {
+
+std::string example(const char *name) {
+    return std::string(TRACELITE_EXAMPLES_DIR) + "/" + name;
+}
+
+// A file in the temporary folder that is removed again.
+struct TempFile {
+    std::filesystem::path path;
+    TempFile(const char *name, const std::string &text)
+        : path(std::filesystem::temp_directory_path() / name) {
+        std::ofstream(path, std::ios::binary) << text;
+    }
+    ~TempFile() {
+        std::filesystem::remove(path);
+    }
+    TempFile(const TempFile &) = delete;
+    TempFile &operator=(const TempFile &) = delete;
+    TempFile(TempFile &&) = delete;
+    TempFile &operator=(TempFile &&) = delete;
+};
+
+} // namespace
+
+TEST_CASE("decode prints the rover values and marks the ones outside their range") {
+    const Outcome o = run({"decode", "--dbc", example("rover.dbc"), example("rover.log")});
+    CHECK(o.code == kExitFindings);
+    CHECK(o.err.empty());
+    CHECK(o.out.find("0.001000 can0 MotorStatus.LeftSpeed = 1500 rpm\n") != std::string::npos);
+    CHECK(o.out.find("0.301000 can0 MotorStatus.LeftSpeed = -600 rpm\n") != std::string::npos);
+    CHECK(o.out.find("MotorStatus.MotorCurrent = 42.5 A  <-- outside [0|40]\n") !=
+          std::string::npos);
+    CHECK(o.out.find("BatteryStatus.PackVoltage = 19.2 V  <-- outside [19.8|25.2]\n") !=
+          std::string::npos);
+    CHECK(o.out.find("BatteryStatus.PackCurrent = -2.4 A\n") != std::string::npos);
+    CHECK(o.out.find("Heartbeat.EStop = 1\n") != std::string::npos); // no unit, no space
+    CHECK(o.out.find("BatteryStatus has 4 data bytes") != std::string::npos);
+    CHECK(o.out.find("summary: 20 lines, 14 frames decoded, 1 with an id not in the DBC, 40 "
+                     "values (3 outside their range), 0 lines not understood; findings: 0 "
+                     "critical, 2 error, 1 warning, 1 info\n") != std::string::npos);
+}
+
+TEST_CASE("decode exit codes follow --fail-on, and a clean log is 0") {
+    const std::string dbc = example("rover.dbc");
+    const std::string good = "(0.1) can0 101#DC05C8054E082000\n";
+    const Outcome clean = run({"decode", "--dbc", dbc, "--fail-on", "info", "-"}, good);
+    CHECK(clean.code == kExitOk);
+    CHECK(clean.out.find("0 critical, 0 error, 0 warning, 0 info") != std::string::npos);
+    CHECK(run({"decode", "--dbc", dbc, "--fail-on", "critical", example("rover.log")}).code ==
+          kExitOk);
+    CHECK(run({"decode", "--dbc", dbc, "-"}, "junk\n").code == kExitFindings);
+}
+
+TEST_CASE("decode --format json is valid JSON with raw values") {
+    const std::string dbc = example("rover.dbc");
+    const Outcome o = run({"decode", "--dbc", dbc, "--format", "json", example("rover.log")});
+    CHECK_MESSAGE(JsonChecker(o.out).valid(), o.out);
+    CHECK(o.out.find("\"signal\": \"LeftSpeed\", \"raw\": -600, \"value\": -600") !=
+          std::string::npos);
+    CHECK(o.out.find("\"outside_range\": true") != std::string::npos);
+    CHECK(o.out.find("\"frames_unknown_id\": 1") != std::string::npos);
+    const Outcome empty = run({"decode", "--dbc", dbc, "--format", "json", "-"}, "");
+    CHECK(JsonChecker(empty.out).valid());
+
+    // a unit with a quote and a backslash, and a value too large for a double
+    const TempFile odd("tracelite_odd.dbc",
+                       "BO_ 100 M: 8 N\n SG_ a : 0|64@1+ (1e300,0) [0|0] \"\\\"\\x\" X\n");
+    const Outcome big = run({"decode", "--dbc", odd.path.string(), "--format", "json", "-"},
+                            "(0.1) can0 064#FFFFFFFFFFFFFFFF\n");
+    CHECK_MESSAGE(JsonChecker(big.out).valid(), big.out);
+    CHECK(big.out.find("\"raw\": 18446744073709551615, \"value\": null") != std::string::npos);
+}
+
+TEST_CASE("decode usage errors and bad DBC files") {
+    const std::string dbc = example("rover.dbc");
+    for (const auto &args : std::vector<std::vector<std::string_view>>{
+             {"decode", "-"},
+             {"decode", "--dbc"},
+             {"decode", "--dbc", ""},
+             {"decode", "--dbc", dbc, "--dbc", dbc, "-"},
+             {"decode", "--dbc", dbc},
+             {"decode", "--dbc", dbc, "--rate", "0x100:1/1ms", "-"},
+             {"check", "--dbc", dbc, "-"},
+             {"stats", "--format", "json", "-"},
+         }) {
+        const Outcome o = run(args);
+        CHECK(o.code == kExitUsage);
+        CHECK_FALSE(o.err.empty());
+    }
+    const Outcome missing = run({"decode", "--dbc", "/definitely/not/here.dbc", "-"});
+    CHECK(missing.code == kExitUsage);
+    CHECK(missing.err.find("cannot open") != std::string::npos);
+
+    const TempFile broken("tracelite_broken.dbc", "BO_ 100 M: 8 N\n SG_ a : 0|99@1+\n");
+    const Outcome bad = run({"decode", "--dbc", broken.path.string(), "-"});
+    CHECK(bad.code == kExitUsage);
+    CHECK(bad.out.empty());
+    CHECK(bad.err.find("tracelite_broken.dbc: line 2: signal a: expected") != std::string::npos);
+
+    const TempFile empty("tracelite_empty.dbc", "");
+    const Outcome none = run({"decode", "--dbc", empty.path.string(), "-"});
+    CHECK(none.code == kExitUsage);
+    CHECK(none.err.find("no messages") != std::string::npos);
 }

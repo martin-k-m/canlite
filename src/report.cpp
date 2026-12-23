@@ -1,6 +1,7 @@
 #include "tracelite/report.hpp"
 
 #include <array>
+#include <cmath>
 #include <format>
 #include <string>
 
@@ -19,15 +20,65 @@ std::string hex_bytes(const CanFrame &f) {
     return out;
 }
 
+std::string counts_text(const FindingSink &findings) {
+    return std::format("{} critical, {} error, {} warning, {} info",
+                       findings.count(Severity::Critical), findings.count(Severity::Error),
+                       findings.count(Severity::Warning), findings.count(Severity::Info));
+}
+
 std::string summary_line(const ParseSummary &parse, const FindingSink &findings,
                          const StatsRule &stats) {
     return std::format(
         "{} lines, {} events ({} CAN frames, {} error frames, {} node state notes, {} I2C events), "
-        "{} lines not understood; findings: {} critical, {} error, {} warning, {} info",
+        "{} lines not understood; findings: {}",
         parse.lines, parse.events, stats.can_frames(), stats.error_frames(), stats.state_notes(),
-        stats.i2c_events(), parse.error_count, findings.count(Severity::Critical),
-        findings.count(Severity::Error), findings.count(Severity::Warning),
-        findings.count(Severity::Info));
+        stats.i2c_events(), parse.error_count, counts_text(findings));
+}
+
+void write_parse_errors_text(std::ostream &out, const ParseSummary &parse) {
+    for (const ParseError &e : parse.errors) {
+        out << std::format("  line {}: not understood: {}\n", e.line, e.message);
+    }
+    if (parse.error_count > parse.errors.size()) {
+        out << std::format("  ... and {} more lines not understood\n",
+                           parse.error_count - parse.errors.size());
+    }
+}
+
+void write_findings_text(std::ostream &out, const FindingSink &findings) {
+    for (const Finding &f : findings.all()) {
+        out << std::format("  [{}] {} {}: {}\n", to_string(f.severity), format_time(f.t), f.rule,
+                           f.message);
+    }
+}
+
+// The "counts", "parse_errors" and "findings" members, and the closing brace.
+void write_findings_json(std::ostream &out, const ParseSummary &parse,
+                         const FindingSink &findings) {
+    out << "  \"counts\": {";
+    bool first = true;
+    for (const Severity s : kSeveritiesDescending) {
+        out << (first ? "" : ", ") << "\"" << to_string(s) << "\": " << findings.count(s);
+        first = false;
+    }
+    out << "},\n  \"parse_errors\": [";
+    first = true;
+    for (const ParseError &e : parse.errors) {
+        out << (first ? "" : ", ")
+            << std::format(R"({{"line": {}, "message": "{}"}})", e.line, json_escape(e.message));
+        first = false;
+    }
+    out << "],\n  \"findings\": [";
+    first = true;
+    for (const Finding &f : findings.all()) {
+        out << (first ? "\n    " : ",\n    ")
+            << std::format("{{\"severity\": \"{}\", \"time\": \"{}\", \"rule\": \"{}\", "
+                           "\"message\": \"{}\"}}",
+                           to_string(f.severity), format_time(f.t), json_escape(f.rule),
+                           json_escape(f.message));
+        first = false;
+    }
+    out << (first ? "" : "\n  ") << "]\n}\n";
 }
 
 } // namespace
@@ -116,17 +167,8 @@ std::string json_escape(std::string_view text) {
 void write_check_text(std::ostream &out, std::string_view source, const ParseSummary &parse,
                       const FindingSink &findings, const StatsRule &stats) {
     out << "tracelite check " << source << "\n";
-    for (const ParseError &e : parse.errors) {
-        out << std::format("  line {}: not understood: {}\n", e.line, e.message);
-    }
-    if (parse.error_count > parse.errors.size()) {
-        out << std::format("  ... and {} more lines not understood\n",
-                           parse.error_count - parse.errors.size());
-    }
-    for (const Finding &f : findings.all()) {
-        out << std::format("  [{}] {} {}: {}\n", to_string(f.severity), format_time(f.t), f.rule,
-                           f.message);
-    }
+    write_parse_errors_text(out, parse);
+    write_findings_text(out, findings);
     if (findings.all().empty() && parse.error_count == 0) {
         out << "  no findings\n";
     }
@@ -140,30 +182,7 @@ void write_check_json(std::ostream &out, std::string_view source, const ParseSum
                        "\"i2c_events\": {}, \"lines_not_understood\": {},\n",
                        parse.lines, parse.events, stats.can_frames(), stats.error_frames(),
                        stats.i2c_events(), parse.error_count);
-    out << "  \"counts\": {";
-    bool first = true;
-    for (const Severity s : kSeveritiesDescending) {
-        out << (first ? "" : ", ") << "\"" << to_string(s) << "\": " << findings.count(s);
-        first = false;
-    }
-    out << "},\n  \"parse_errors\": [";
-    first = true;
-    for (const ParseError &e : parse.errors) {
-        out << (first ? "" : ", ")
-            << std::format(R"({{"line": {}, "message": "{}"}})", e.line, json_escape(e.message));
-        first = false;
-    }
-    out << "],\n  \"findings\": [";
-    first = true;
-    for (const Finding &f : findings.all()) {
-        out << (first ? "\n    " : ",\n    ")
-            << std::format("{{\"severity\": \"{}\", \"time\": \"{}\", \"rule\": \"{}\", "
-                           "\"message\": \"{}\"}}",
-                           to_string(f.severity), format_time(f.t), json_escape(f.rule),
-                           json_escape(f.message));
-        first = false;
-    }
-    out << (first ? "" : "\n  ") << "]\n}\n";
+    write_findings_json(out, parse, findings);
 }
 
 void write_stats_text(std::ostream &out, std::string_view source, const ParseSummary &parse,
@@ -204,6 +223,61 @@ void write_stats_text(std::ostream &out, std::string_view source, const ParseSum
                                s.transactions, s.nacked, s.bytes_written, s.bytes_read);
         }
     }
+}
+
+void DecodeWriter::begin(std::string_view source) {
+    if (json_) {
+        *out_ << "{\n  \"source\": \"" << json_escape(source) << "\",\n  \"values\": [";
+    } else {
+        *out_ << "tracelite decode " << source << "\n";
+    }
+}
+
+void DecodeWriter::value(const CanFrame &frame, const Reading &r) {
+    const Signal &s = *r.signal;
+    if (!json_) {
+        *out_ << std::format("  {} {} {}.{} = {:.15g}{}{}", format_time(frame.t),
+                             frame.iface.view(), r.message->name, s.name, r.value,
+                             s.unit.empty() ? "" : " ", s.unit);
+        if (r.outside) {
+            *out_ << std::format("  <-- outside [{:.15g}|{:.15g}]", s.minimum, s.maximum);
+        }
+        *out_ << "\n";
+        return;
+    }
+    const std::string raw = s.is_signed ? std::format("{}", static_cast<std::int64_t>(r.raw))
+                                        : std::format("{}", r.raw);
+    // JSON has no infinity: a value too large for a double is written as null
+    const std::string value = std::isfinite(r.value) ? std::format("{}", r.value) : "null";
+    *out_ << (first_value_ ? "\n    " : ",\n    ")
+          << std::format("{{\"time\": \"{}\", \"iface\": \"{}\", \"id\": {}, \"extended\": {}, "
+                         "\"message\": \"{}\", \"signal\": \"{}\", \"raw\": {}, \"value\": {}, "
+                         "\"unit\": \"{}\", \"outside_range\": {}}}",
+                         format_time(frame.t), json_escape(frame.iface.view()), r.message->id,
+                         r.message->extended, r.message->name, s.name, raw, value,
+                         json_escape(s.unit), r.outside);
+    first_value_ = false;
+}
+
+void DecodeWriter::end(const ParseSummary &parse, const FindingSink &findings,
+                       const SignalDecoder &decoder) {
+    if (json_) {
+        *out_ << (first_value_ ? "" : "\n  ") << "],\n";
+        *out_ << std::format("  \"lines\": {}, \"frames_decoded\": {}, \"frames_unknown_id\": {}, "
+                             "\"values_outside_range\": {}, \"lines_not_understood\": {},\n",
+                             parse.lines, decoder.frames_decoded(), decoder.frames_unknown(),
+                             decoder.values_outside(), parse.error_count);
+        write_findings_json(*out_, parse, findings);
+        return;
+    }
+    write_parse_errors_text(*out_, parse);
+    write_findings_text(*out_, findings);
+    *out_ << std::format("summary: {} lines, {} frames decoded, {} with an id not in the DBC, "
+                         "{} values ({} outside their range), {} lines not understood; "
+                         "findings: {}\n",
+                         parse.lines, decoder.frames_decoded(), decoder.frames_unknown(),
+                         decoder.values(), decoder.values_outside(), parse.error_count,
+                         counts_text(findings));
 }
 
 } // namespace tl

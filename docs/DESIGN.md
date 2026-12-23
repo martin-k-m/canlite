@@ -51,6 +51,18 @@ A fixed-capacity circular buffer (`ring_buffer.hpp`): an array, a head index and
 
 `run_cli(args, in, out, err)` takes the arguments and three streams and returns the exit code. `main` only converts `argv`. Tests call `run_cli` with string streams, so the whole command line is tested without starting a process. Exit codes: 0 fine, 1 findings at or above `--fail-on` (or lines not understood), 2 usage error or unreadable file.
 
+## DBC decoding: two small files
+
+`dbc.cpp` reads the file and `decode.cpp` reads the frames, so the part that handles text never touches bits and the part that handles bits never touches text.
+
+The DBC reader cuts the file into statements (a line, or several lines when a quoted comment runs on) and reads each with a `Cursor` that has four operations: a word, one expected character, a number, a quoted string. No regular expressions, so each error message can say what was expected. A line it does not know is skipped, except inside a message block, where it is an error: a damaged `SG_` line must not make a signal silently disappear.
+
+`extract_raw` collects one bit per loop turn. Loading the bytes into a 64-bit word and shifting once would be faster, but CAN FD frames are up to 512 bits and the loop reads the same way as the definition of the two byte orders. Decoding speed was not measured.
+
+The range finding is made when a value leaves its range, not once per frame, so a signal stuck out of range gives one line and a total instead of thousands of lines.
+
+The check against cantools is described in the README and `scripts/cantools_compare.py`.
+
 ## Build and quality
 
 - `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast ... -Werror` on our code only (`gcc` adds `-Wuseless-cast`).
