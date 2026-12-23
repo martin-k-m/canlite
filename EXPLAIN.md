@@ -49,7 +49,7 @@ Where to look: `enc_bit` (stuffing), `dec_bit` and `dec_skip_stuff` (destuffing,
 
 Then every receiver runs the real `can_decode_bits` on what it heard. If any receiver sees an error, all senders pay 8 on TEC and receivers pay 1 on REC, and the frame stays in the queue to be sent again. If nobody acknowledged, that is an ACK error: it also costs 8, except for a node that is already error-passive (the real rule, which is why a lone node never reaches bus-off from ACK errors alone). If it worked, the frame is delivered to every receiver, TEC and REC go down by 1.
 
-`can_bus_inject_bit_flip` is the fault injector: it flips one wire bit in the next N frames. That is how the demo reaches bus-off. `can_bus_recover` costs 128 times 11 bit times, as the spec's recovery sequence does.
+`can_bus_inject_bit_flip` is the fault injector: it flips one wire bit in the next N frames. That is how the demo reaches bus-off. A bus-off node comes back only after it has seen 11 recessive bits in a row 128 times. `can_bus_request_recovery` starts that count while the bus keeps running: each frame ends with exactly one such group (ACK delimiter, 7 bits of end of frame, 3 of intermission), so on a bus with no idle time it takes 128 frames, not 128 times 11 bit times. `can_bus_recover` is the shortcut for a quiet bus. `make busoff-check` compares the times with a second model in Python that walks the wire bit by bit.
 
 ### `src/isotp.c`: long messages over CAN
 

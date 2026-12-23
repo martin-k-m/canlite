@@ -15,6 +15,8 @@ jobs:
         run: make nomalloc
       - name: Fuzz corpus and seeded inputs
         run: make fuzz-replay
+      - name: Bus-off recovery against a second model in Python
+        run: make busoff-check
       - name: Lint
         run: make lint
       - name: vcan interop (skips itself if the runner has no vcan)

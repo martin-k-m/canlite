@@ -50,6 +50,8 @@ every receiver decodes the winner's bits with can_decode_bits
     nobody acknowledges         -> ACK error: TEC += 8 (not if the sender is error-passive)
     otherwise                   -> deliver, TEC -= 1, REC -= 1
 state from counters: TEC > 255 bus-off; TEC > 127 or REC > 127 error-passive; else error-active
+REC above 127 is set to 127 by a good reception
+bus-off -> error-active after 128 groups of 11 recessive bits (one per frame slot, one per 11 idle bits)
 ```
 
 ## ISO-TP-lite
