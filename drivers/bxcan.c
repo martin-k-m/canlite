@@ -510,6 +510,8 @@ cl_status_t bxcan_recv(bxcan_t *can, can_frame_t *out) {
 
 void bxcan_irq_sce(bxcan_t *can) {
     bxcan_regs_t *r = can->cfg.regs;
+    /* Clear first, then look. The other way round, an error that comes in between is lost. */
+    bxcan_wr(&r->MSR, BXCAN_MSR_ERRI);
     const uint32_t esr = bxcan_rd(&r->ESR);
     const uint32_t ier = bxcan_rd(&r->IER);
     uint32_t seen = 0;
@@ -529,7 +531,6 @@ void bxcan_irq_sce(bxcan_t *can) {
      * reported, so it cannot fire again and again. bxcan_poll switches it back on when the
      * flag has gone. */
     bxcan_wr(&r->IER, ier & ~seen);
-    bxcan_wr(&r->MSR, BXCAN_MSR_ERRI);
 }
 
 static void rearm_error_interrupts(bxcan_t *can, uint32_t esr) {

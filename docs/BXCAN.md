@@ -1,0 +1,124 @@
+# The bxCAN driver for STM32F4
+
+A driver that talks to the registers of a real CAN controller: ST's bxCAN, as in the STM32F405, F407 and F446.
+
+**Built with Claude Code (an AI coding assistant) under Martin Muskov's direction. It has never run on a board or on a real CAN bus.** It ran in two places: on a computer against a fake controller written for these tests, and in the Renode emulator, whose STM32 CAN model someone else wrote.
+
+## What it does
+
+| Part | What it does |
+|---|---|
+| Start | Asks for init mode, waits for the answer, sets bit timing and filters, joins the bus. Every wait has a time limit and a count limit |
+| Bit timing | Works out prescaler, TS1, TS2 and SJW from the clock and the bit rate. Refuses a rate it cannot hit within the tolerance you give |
+| Filters | Up to 14 filters: accept all, id with mask, or a pair of exact ids. 11-bit and 29-bit |
+| Send | A sorted queue in front of the three hardware mailboxes. An urgent frame pushes out a less urgent one |
+| Receive | Interrupt, then a ring buffer, then the main loop. FIFO overruns and a full ring are counted separately |
+| Errors | Error counters, warning, passive and bus-off. Recovery from bus-off without blocking |
+| ISO-TP | `drivers/bxcan_isotp.c` connects the driver to `src/isotp.c` |
+
+Files, in reading order: `drivers/bxcan_regs.h`, `bxcan.h`, `bxcan.c`, `bxcan_ring.h`, `bxcan_port.h`, `bxcan_isotp.c`. The fake controller is `models/bxcan_model.c`. The firmware is `firmware/stm32f4/`.
+
+There is no malloc. The queues are arrays that the caller passes in.
+
+## Where the register facts come from
+
+- **Offsets and bit positions:** ST's CMSIS header `stm32f407xx.h`, release v2.6.12. `make bxcan-regs-check` fetches it by checksum and compares 186 values with ours. All match.
+- **Behaviour** (which bit clears which, what happens on an abort, how bus-off ends): the bxCAN chapter of ST's RM0351 Rev 3, read page by page online, partly as machine-made summaries of the pages. That manual is for the STM32L4x6. It has the same bxCAN block.
+- **Not checked:** the text of RM0090, the F4 manual. The file could not be opened here. The bit layout of a 32-bit filter is a figure that could not be read; ST's HAL code and Renode agree with ours. The errata sheet was not read. SysTick and NVIC addresses are from memory and work in Renode.
+
+Before this goes on a board, compare `bxcan_regs.h` with RM0090, chapter "Controller area network (bxCAN)".
+
+## How it is tested
+
+| Check | Command | Result on 23 Dec 2026 |
+|---|---|---|
+| Host tests with ASan and UBSan | `make bxcan-test` | 28 tests, 53,377 checks, 0 failures |
+| Planted bugs | `make bxcan-mutants` | 42 of 42 caught |
+| Ring buffer with two real threads, ThreadSanitizer | `make bxcan-ring` | 300,000 messages, no race. With the ordering taken out, the race is reported |
+| Registers against ST's header | `make bxcan-regs-check` | 186 compared, 0 different |
+| Two boards in Renode 1.17.1 | `make bxcan-renode` (runs in CI) | 1,706 frames on the hub, every check passed |
+| Planted bugs in Renode | the same command | 5 of 5 caught |
+
+The planted bugs were chosen by hand. They show that the tests see these mistakes, not that there are no others.
+
+One test does most of the hard work: `test_soak_interrupts_everywhere`. After every single register access of the driver, the fake hardware may finish a frame, a frame may arrive, and an interrupt may run. Then it checks that nothing was lost, sent twice or sent out of order.
+
+**The weak point of the host tests:** the driver and the fake controller come from the same reading of the manual. If the reading is wrong, both are wrong and the tests pass. That is what Renode is for.
+
+### What the Renode run does
+
+A tester and an ECU, two STM32F407 boards on one CAN hub:
+
+- ISO-TP requests of 1 to 4095 bytes, and answers of the same length.
+- Ten frames that the ECU's filter must stop, half of them with 29-bit ids. The ECU counts what got through: none.
+- Eight frames while the ECU keeps its interrupts off for 5 ms. The FIFO holds three, so the ECU must report an overrun.
+- `tools/bxcan_renode_check.py` also reads the frames on the hub and rebuilds the messages itself. Both boards run the same code, so a mistake made the same way on both sides would cancel out. It does not cancel out there.
+
+### What Renode's model does not do
+
+From its source (`STMCAN.cs`, renode-infrastructure commit `137582ff`, the one in Renode 1.17.1):
+
+- **A frame is sent at the moment of the request.** A mailbox is never busy, so there is no priority between mailboxes, no arbitration, no abort (ABRQ is ignored) and no lost arbitration. All of that is tested on the host only.
+- **No error counters.** TEC and REC never move, and the warning, passive and bus-off flags are never set. Bus-off is tested on the host only.
+- **Bit timing is stored and not used.** Two boards with different bit rates would still understand each other.
+- INAK follows INRQ at once, and leaving init mode does not wait for 11 recessive bits. A board in init mode still receives.
+- On a FIFO overrun it drops the oldest message. The manual says the newest one is overwritten. So the test checks the number of frames, not which ones.
+- Filters: the second half of a 16-bit mask bank is not looked at, and the IDE and RTR bits of 16-bit filters look swapped against the manual. This driver uses 32-bit filters only. The filter match index of a received frame is always 0.
+- The clock registers do not set the speed. The test tells Renode 8 MHz.
+
+## How to flash it on a board later
+
+Not tried yet. You need two boards with an STM32F405, F407 or F446. **F401 and F411 boards ("Black Pill") have no CAN.** You also need two 3.3 V CAN transceivers, for example SN65HVD230 modules.
+
+1. Check that the board has an 8 MHz crystal. A Nucleo-F446RE gets 8 MHz from its debugger chip: build with `make bxcan-fw EXTRA=-DBOARD_HSE_BYPASS`, and check this in the board's manual.
+2. Wire PB9 (CAN1_TX) to the transceiver's TX input and PB8 (CAN1_RX) to its RX output, plus 3.3 V and ground.
+3. Connect CANH to CANH, CANL to CANL, and ground to ground. Put 120 ohms between CANH and CANL at both ends. Many modules have the resistor already.
+4. `make bxcan-fw` builds `build/stm32f4/tester.bin` and `ecu.bin`.
+5. `st-flash write build/stm32f4/ecu.bin 0x08000000` on one board, `tester.bin` on the other.
+6. Open a serial terminal on the tester's PA2 at 115200 baud. Reset the ECU first, then the tester.
+7. Good: `echo ok` nine times, and `DONE` at the end. `FAIL bxcan_init, minus 8` is a timeout: usually the transceiver or the RX wire. If nothing answers, look for a missing ground, a missing resistor or swapped CANH and CANL.
+
+## Questions an interviewer may ask
+
+**1. How do you get from 8 MHz to 500 kbit/s?**
+8,000,000 / 500,000 = 16 clock ticks per bit. With prescaler 1 that is 16 time quanta of 125 ns. One quantum is the fixed sync segment. TS1 = 13 and TS2 = 2 fill the rest: 1 + 13 + 2 = 16. The bit is read after 14 quanta, and 14 / 16 = 87.5%. The register holds every value minus one, so BTR is `0x011C0000`. For 300 kbit/s the best is 8 MHz / (2 x 13) = 307.7 kbit/s, which is 2.6% off, so the calculator refuses.
+
+**2. What is SJW for, and why a crystal?**
+Two nodes never have exactly the same clock. At each edge the receiver may move its sample point by up to SJW quanta. With 16 quanta and SJW 2 the usual formula, SJW / (20 x quanta), allows about 0.6% per node. The chip's internal oscillator is only good to about 1%. So the firmware refuses to start CAN without the crystal. (The formula is from memory of the Bosch CAN specification.)
+
+**3. How do the filters work?**
+A filter bank holds two 32-bit numbers. In mask mode the second says which bits must match the first. In list mode they are two exact ids. A frame that matches no bank is still acknowledged on the bus, but the CPU never sees it. The driver always compares the IDE bit too. Without it, a filter for id 0x120 also accepts 29-bit frames that start with the same bits. With no active filter nothing is received, so the driver refuses an empty list.
+
+**4. What is mailbox priority inversion?**
+Three slow, unimportant frames sit in the three mailboxes. Now an urgent frame comes. It has no mailbox, so it waits until one of the three wins the bus, and other nodes' traffic can hold them back for long. The driver aborts the least urgent mailbox, sends the urgent frame, and puts the aborted one back in its old place in the queue. If the aborted mailbox was only waiting, the urgent frame goes next in this node. If it was the one on the wire, the interrupt has only 3 bit times (6 microseconds) to load the urgent frame, so one more less urgent frame may slip in first. More urgent frames of other nodes still go before it.
+
+**5. What can go wrong with the abort?**
+The frame may be on the wire when you ask. Then it either finishes or fails, and only the TXOK bit tells which. If you put it back without looking at TXOK, it is sent twice.
+
+**6. Why never two frames with the same id in the mailboxes?**
+With equal ids the hardware sends the lower mailbox number first, not the older frame. ISO-TP sends a whole message with one id. A new part in mailbox 0 would overtake an older part in mailbox 1, and the receiver would report a wrong sequence number.
+
+**7. What happens in the interrupt and what in the main loop?**
+The hardware FIFO holds three frames. At 500 kbit/s, short frames can fill it in about 0.3 ms. So the interrupt only copies frames to the ring and releases the FIFO. ISO-TP and everything else run in the main loop. All three interrupts have the same priority, so they cannot interrupt each other. `bxcan_send` shares the queue with the transmit interrupt, so it switches interrupts off for a moment.
+
+**8. Where is volatile right, and where is it not enough?**
+Registers are volatile: each access must really happen, in that order. The ring buffer is different. volatile does not stop the compiler from moving the copy of the message behind the update of the index. The indexes use C11 atomics with release and acquire, which forbid that. No lock is needed, because each index has only one writer.
+
+**9. Why write `RF0R = RFOM` and not `RF0R |= RFOM`?**
+Some bits in this register are cleared by writing 1. `|=` reads an overrun flag as 1 and writes the 1 back. That clears an overrun nobody has counted. The transmit status register has the same trap. Both mistakes are in the planted bugs.
+
+**10. What are the error states?**
+Each node counts transmit and receive errors. At 96 there is a warning. Above 127 it is error-passive: it still talks, but it may no longer destroy other nodes' frames. When the transmit counter goes above 255 it is bus-off and silent. To come back, the driver enters and leaves init mode, and the hardware then waits for 128 times 11 recessive bits, at least 2.8 ms at 500 kbit/s. The driver first throws away old frames, so they do not go out late. It can also pause first, so that a broken node does not disturb the bus all the time.
+
+**11. A single node with no partner: does it go bus-off?**
+No. Nobody acknowledges, so its counter climbs by 8 per try. But an error-passive node does not count a missing acknowledge, so it stops at 128 and repeats the frame for ever. ISO-TP reports a timeout, and the application must call `bxcan_tx_flush`, or the old frame goes out when the cable is plugged in.
+
+## Limits
+
+- No CAN-FD (bxCAN cannot do it). No sleep mode, no time stamps, no receive FIFO 1.
+- `bxcan_send` returning OK means "queued". Use `bxcan_tx_idle` to know that all frames were acknowledged.
+- The host tests reload a mailbox instantly. On a chip the interrupt needs time, and other frames can start meanwhile (question 4).
+- An overrun is counted once per event. Each event is at least one lost frame.
+- The queue is searched with interrupts off. It holds 32 frames at most. How long that takes on a chip was not measured.
+- Filters stop reception on CAN1 and CAN2 for a moment while they are written. Start CAN1 before CAN2. CAN2 was tested on the host only.
+- Restarting `bxcan_init` on a running controller does not empty the receive FIFO. The board code resets the peripheral first.

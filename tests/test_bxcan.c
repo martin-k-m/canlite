@@ -118,8 +118,7 @@ static void test_timing_known_values(void) {
     CHECK(t.sample_permille == 875 && t.error_ppm == 0 && t.bitrate == 500000);
     /* 42 MHz, the usual APB1 clock of an F407 at 168 MHz. */
     REQUIRE(bxcan_timing_calc(42000000, 500000, 875, 0, &t) == CL_OK);
-    CHECK((uint32_t)t.prescaler * (1U + t.ts1 + t.ts2) == 84U);
-    CHECK(t.sample_permille >= 850 && t.sample_permille <= 900);
+    CHECK(t.prescaler == 6 && t.ts1 == 11 && t.ts2 == 2 && t.sample_permille == 857);
     REQUIRE(bxcan_timing_calc(42000000, 1000000, 750, 0, &t) == CL_OK);
     CHECK((uint32_t)t.prescaler * (1U + t.ts1 + t.ts2) == 42U);
 }

@@ -28,6 +28,10 @@
 - The equations and the example were read from slides by one of the authors ("CAN Schedulability Analysis: Refuted, Revisited and Revised", R. Davis, University of York), not from the journal paper.
 - A simulation can show that a bound is wrong. It cannot prove that it is right. That argument is in the paper.
 
+## The bxCAN driver (STM32F4)
+
+It ran against a fake controller and in Renode, never on a chip or a real bus. Renode does not model mailbox priorities, abort, error counters, bus-off or bit timing, so those were tested only against our own fake. The register behaviour was read in the manual of a sister chip (RM0351), not in RM0090. Full list: [BXCAN.md](BXCAN.md).
+
 ## ISO-TP-lite
 
 - Normal addressing only (one CAN id each way). No extended or mixed addressing.
@@ -81,4 +85,4 @@ Runs in QEMU only (`mps2-an385`, emulated Cortex-M3). QEMU does not model instru
 
 - "No malloc" means no heap calls from the library. It says nothing about stack use; the CAN bus step keeps eight frame images (about 6.5 KB) on the stack. A real small MCU would need a different arrangement (static buffers in the bus struct).
 - The code has not been checked against MISRA C, CERT C or any coding standard beyond the warnings, clang-tidy and cppcheck settings in this repo.
-- The tests show the code behaves as described on x86-64 Linux with gcc. They say nothing about a 16-bit or 8-bit target, other compilers' sizes or alignment, or interrupts. The library does not use interrupts and is not thread-safe.
+- The tests show the code behaves as described on x86-64 Linux with gcc. They say nothing about a 16-bit or 8-bit target, other compilers' sizes or alignment, or interrupts. The library does not use interrupts and is not thread-safe; only `drivers/bxcan.c` is written for interrupts.
