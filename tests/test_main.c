@@ -16,6 +16,7 @@ int main(void) {
     run_spi_tests();
     run_driver_tests();
     run_boot_tests();
+    run_bxcan_tests();
     printf("\n%d tests, %d checks, %d failures\n", mt_tests_run, mt_checks, mt_failures);
     return (mt_failures == 0) ? 0 : 1;
 }

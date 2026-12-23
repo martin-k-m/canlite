@@ -1,0 +1,8 @@
+using "platforms/cpus/stm32f4.repl"
+
+// The board runs from its 8 MHz crystal. Renode does not work this out from the RCC registers.
+nvic:
+    systickFrequency: 8000000
+
+cpu:
+    PerformanceInMips: 8

@@ -2,7 +2,7 @@
 
 A small C library for CAN, CAN-FD style frames, ISO-TP, I2C and SPI, written the way firmware is written, with simulated buses to test it on.
 
-**Everything here is simulated. Nothing was run on a microcontroller, a real CAN transceiver, a bus analyser or any real I2C or SPI part. The firmware in [firmware/](firmware/README.md) runs on an emulated Cortex-M3 in QEMU.** The one place it touches real software is Linux: the demo runs the ISO-TP code against the Linux kernel's own ISO-TP implementation over a virtual CAN interface (`vcan0`). A virtual interface carries whole frames, not bits and volts. See [docs/LIMITS.md](docs/LIMITS.md) for the full list of what is and is not modelled.
+**Everything here is simulated. Nothing was run on a microcontroller, a real CAN transceiver, a bus analyser or any real I2C or SPI part. The firmware in [firmware/](firmware/README.md) runs on an emulated Cortex-M3 in QEMU, and the STM32F4 part on an emulated Cortex-M4 in Renode.** The one place it touches real software is Linux: the demo runs the ISO-TP code against the Linux kernel's own ISO-TP implementation over a virtual CAN interface (`vcan0`). A virtual interface carries whole frames, not bits and volts. See [docs/LIMITS.md](docs/LIMITS.md) for the full list of what is and is not modelled.
 
 Built with Claude Code (an AI coding assistant) under Martin Muskov's direction. [EXPLAIN.md](EXPLAIN.md) explains every part in plain words.
 
@@ -26,6 +26,7 @@ Both run on simulated buses and logs, not on hardware.
 | CAN response times | Python: the longest time each CAN message can take (Davis et al. 2007), checked against the simulated bus | `tools/can_rta.py`, `tools/can_rta_check.py` |
 | FreeRTOS firmware (QEMU) | Tasks, a queue, a UART interrupt and console, own startup code and linker script, the CAN and I2C code on an emulated Cortex-M3, gdb walkthrough, tests in QEMU | `firmware/`, `tools/qemu_test.py` |
 | Firmware update | Bootloader core with two image slots, trial and rollback; an update protocol over ISO-TP; tested by cutting the power at every flash step | `boot/`, `firmware/boot/`, `models/nor_model.c`, `tools/boot_check.py` |
+| STM32F4 CAN driver | Register-level bxCAN driver: bit timing, filters, mailbox priorities, interrupt to ring buffer, bus-off recovery, ISO-TP on top. Tested against a fake controller and with two boards in the Renode emulator, never on a board. [docs/BXCAN.md](docs/BXCAN.md) | `drivers/bxcan.c`, `firmware/stm32f4/` |
 | SPI flash | A NOR flash model (Winbond W25Q JV family commands, checked against a datasheet; program only clears bits, erase, busy bit) and a firmware-style driver | `models/flash_model.c`, `drivers/spi_flash.c` |
 
 Firmware rules the code follows: no `malloc` anywhere in the library (checked by `make nomalloc`), fixed buffers owned by the caller, explicit state machines (one enum value per thing a machine can wait for), a status code from every function that can fail, bounded retries and waits, and a small HAL (`include/canlite/hal.h`) between the drivers and the bus.
