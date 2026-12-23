@@ -4,7 +4,7 @@ A small C++20 tool that reads CAN and I2C trace logs, turns every line into a ty
 
 **It reads text logs. It has never touched a CAN bus, a transceiver, an I2C part or a bus analyser.** The sample logs come from [canlite](https://github.com/martin-k-m/canlite) (a simulator I wrote earlier), one capture comes from a Linux virtual CAN interface (`vcan0`), and one is hand-written. The rules are checked by unit tests, not against real vehicle or board captures. See [docs/LIMITS.md](docs/LIMITS.md) for what it does and does not understand.
 
-Built with Claude Code (an AI coding assistant) under Martin Muskov's direction. [EXPLAIN.md](EXPLAIN.md) explains every part in plain words, so the code can be defended line by line.
+Built with Claude Code (an AI coding assistant) under Martin Muskov's direction. [EXPLAIN.md](EXPLAIN.md) explains every part in plain words.
 
 ## Try it: five commands
 
