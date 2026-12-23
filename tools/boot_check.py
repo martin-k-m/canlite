@@ -18,11 +18,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCENARIOS = ("good", "hangs", "back", "first")
+# Each scenario, and the version that must run when the power is never cut.
+SCENARIOS = {"good": 2, "hangs": 1, "back": 3, "first": 1}
 SHARDS = 8
 
 # Anything but 0 in one of these is a failure.
-BAD = ("bricked", "damaged image started", "bad switch", "lost update", "stuck",
+BAD = ("bricked", "wrong version runs", "damaged image started", "bad switch", "lost update", "stuck",
        "flash misuse", "wrong image accepted")
 
 # Bugs planted in a copy of the code: (file, text that occurs once, replacement).
@@ -94,6 +95,10 @@ def failures(counters):
     return {k: counters[k] for k in BAD if counters[k]}
 
 
+def fails_uncut(r):
+    return r["runs without a cut"] != SCENARIOS[r["scenario"]]
+
+
 def build_with(changes, folder):
     for part in ("boot", "models", "drivers", "src", "include", "tools", "Makefile"):
         source = ROOT / part
@@ -114,15 +119,15 @@ def try_bug(pool, changes, size):
     with tempfile.TemporaryDirectory() as folder:
         sim = build_with(changes, Path(folder))
         found = {}
-        try:
-            cuts = total([{k: r[k] for k in BAD + ("cases",)}
-                          for r in (sweep(pool, sim, "power", s, size) for s in SCENARIOS[:3])])
-            found["power cuts"] = dict(cases=cuts["cases"], **failures(cuts))
-            bad = total([{k: f[k] for k in BAD + ("cases",)}
-                         for f in transfers(pool, sim, size)["faults"]])
-            found["bad transfers"] = dict(cases=bad["cases"], **failures(bad))
-        except RuntimeError as e:
-            found["does not even update"] = str(e)
+        sweeps = [sweep(pool, sim, "power", s, size) for s in SCENARIOS]
+        cuts = total([{k: r[k] for k in BAD + ("cases",)} for r in sweeps])
+        found["power cuts"] = dict(cases=cuts["cases"], **failures(cuts))
+        uncut = [r["scenario"] for r in sweeps if fails_uncut(r)]
+        if uncut:
+            found["fails without a cut"] = uncut
+        bad = total([{k: f[k] for k in BAD + ("cases",)}
+                     for f in transfers(pool, sim, size)["faults"]])
+        found["bad transfers"] = dict(cases=bad["cases"], **failures(bad))
         return found
 
 
@@ -142,7 +147,7 @@ def main():
             for scenario in SCENARIOS:
                 r = sweep(pool, args.sim, mode, scenario, args.size)
                 bad = failures(r)
-                ok = ok and not bad
+                ok = ok and not bad and not fails_uncut(r)
                 print(f"{key}, {scenario:5}: {r['steps']} flash steps, {r['cases']} cuts, "
                       f"{r['bricked']} bricked; old runs {r['old runs']}, new runs {r['new runs']}"
                       f" {bad or ''}", flush=True)
@@ -163,7 +168,7 @@ def main():
 
         for name, changes in BUGS.items():
             found = try_bug(pool, changes, args.small)
-            caught = any(set(v) - {"cases"} for v in found.values())
+            caught = any(set(v) - {"cases"} for k, v in found.items() if k != "fails without a cut")
             ok = ok and caught
             result["bugs"][name] = found
             print(f"planted bug, {name}: {'caught' if caught else 'MISSED'} {found}", flush=True)

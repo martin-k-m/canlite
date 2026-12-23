@@ -10,7 +10,8 @@ from pathlib import Path
 INK, GREY, LINE = "#1a1a1a", "#666666", "#dddddd"
 OLD, NEW, BAD = "#b9c4d0", "#2f6da8", "#c8553d"
 LEFT, RIGHT = 40, 960
-SHORT = {"bricked": "bricked", "damaged image started": "damaged image started",
+SHORT = {"bricked": "bricked", "wrong version runs": "older version runs",
+         "damaged image started": "damaged image started",
          "bad switch": "switched to an incomplete image", "lost update": "update lost",
          "stuck": "next update fails", "flash misuse": "flash rules broken",
          "wrong image accepted": "wrong image accepted"}

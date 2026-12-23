@@ -41,6 +41,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Power cuts, damaged transfers, planted bugs
         run: make boot-check BOOT_OUT=docs/boot-check.json
+      - name: Keep the results
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-check
+          path: docs/boot-check.json
       - name: Same numbers and figure as in the repository
         run: make boot-figure && git diff --exit-code docs/
 

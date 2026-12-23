@@ -107,6 +107,10 @@ static size_t make_image(uint8_t *out, uint32_t version, bool good, uint32_t siz
  * version if the slot holds a complete image, 0 if not. */
 static uint32_t slot_content(uint8_t slot, uint32_t size, bool *good) {
     static uint8_t want[BOOT_HEADER_LEN + IMAGE_MAX];
+    *good = false;
+    if (slot > 1U) {
+        return 0U; /* a damaged record can name a slot that does not exist */
+    }
     const uint8_t *have = &dev.mem[BOOT_SLOT_ADDR(slot)];
     const uint32_t version = boot_get32(&have[4]);
     *good = have[BOOT_HEADER_LEN] == (uint8_t)'G';
@@ -364,13 +368,14 @@ static const scenario_t scenarios[] = {
 
 typedef struct {
     uint32_t cases, old_runs, new_runs, waits;
-    uint32_t bricked;      /* no working image runs although there was one */
-    uint32_t damaged;      /* starts of an image that is not complete */
-    uint32_t bad_switch;   /* the record names an image that is not complete */
-    uint32_t lost;         /* the device said yes to a good image, then dropped it */
-    uint32_t stuck;        /* the next update does not work */
-    uint32_t misuse;       /* flash rules broken */
-    uint32_t wrong_accept; /* transfer: said yes to something that was not the image */
+    uint32_t bricked;       /* no working image runs although there was one */
+    uint32_t wrong_version; /* a working image runs, but neither the old nor the new one */
+    uint32_t damaged;       /* an image that is not complete was started */
+    uint32_t bad_switch;    /* the record names an image that is not complete */
+    uint32_t lost;          /* the device said yes to a good image, then dropped it */
+    uint32_t stuck;         /* the next update does not work */
+    uint32_t misuse;        /* flash rules broken */
+    uint32_t wrong_accept;  /* transfer: said yes to something that was not the image */
 } tally_t;
 
 static uint8_t start_mem[BOOT_FLASH_SIZE];
@@ -402,7 +407,7 @@ static bool switch_is_sound(uint32_t size) {
 static void judge(const scenario_t *s, uint32_t size, bool said_yes, int runs, tally_t *t) {
     const uint32_t old = s->before;
     const uint32_t fresh = s->before + 1U;
-    t->damaged += damaged_starts;
+    t->damaged += (damaged_starts > 0U) ? 1U : 0U;
     damaged_starts = 0U;
     const bool runs_new = s->good && runs == (int)fresh;
     if (runs_new) {
@@ -412,6 +417,8 @@ static void judge(const scenario_t *s, uint32_t size, bool said_yes, int runs, t
         t->lost += (said_yes && s->good) ? 1U : 0U;
     } else if (old == 0U && runs == RUN_NOTHING) {
         t->waits++;
+    } else if (runs > 0) {
+        t->wrong_version++;
     } else {
         t->bricked++;
         return;
@@ -451,6 +458,7 @@ static void add(tally_t *a, const tally_t *b) {
     a->new_runs += b->new_runs;
     a->waits += b->waits;
     a->bricked += b->bricked;
+    a->wrong_version += b->wrong_version;
     a->damaged += b->damaged;
     a->bad_switch += b->bad_switch;
     a->lost += b->lost;
@@ -461,11 +469,12 @@ static void add(tally_t *a, const tally_t *b) {
 
 static void print_tally(const tally_t *t) {
     printf("\"cases\": %u, \"old runs\": %u, \"new runs\": %u, \"waits for first image\": %u, "
-           "\"bricked\": %u, \"damaged image started\": %u, \"bad switch\": %u, \"lost update\": "
+           "\"bricked\": %u, \"wrong version runs\": %u, \"damaged image started\": %u, \"bad "
+           "switch\": %u, \"lost update\": "
            "%u, \"stuck\": %u, "
            "\"flash misuse\": %u, \"wrong image accepted\": %u",
-           t->cases, t->old_runs, t->new_runs, t->waits, t->bricked, t->damaged, t->bad_switch,
-           t->lost, t->stuck, t->misuse, t->wrong_accept);
+           t->cases, t->old_runs, t->new_runs, t->waits, t->bricked, t->wrong_version, t->damaged,
+           t->bad_switch, t->lost, t->stuck, t->misuse, t->wrong_accept);
 }
 
 /* The update and the starts after it, with a cut. Returns what runs, or RUN_CUT. */
