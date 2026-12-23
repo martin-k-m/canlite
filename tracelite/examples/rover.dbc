@@ -1,0 +1,30 @@
+VERSION "made-up example"
+
+NS_ :
+
+BS_:
+
+BU_: Drive Power Odometry Computer
+
+BO_ 257 MotorStatus: 8 Drive
+ SG_ LeftSpeed : 0|16@1- (1,0) [-3000|3000] "rpm" Computer
+ SG_ RightSpeed : 16|16@1- (1,0) [-3000|3000] "rpm" Computer
+ SG_ DriverTemp : 32|8@1+ (1,-40) [-20|85] "degC" Computer
+ SG_ MotorCurrent : 47|12@0+ (0.05,0) [0|40] "A" Computer
+
+BO_ 513 BatteryStatus: 6 Power
+ SG_ PackVoltage : 7|16@0+ (0.001,0) [19.8|25.2] "V" Computer
+ SG_ PackCurrent : 23|16@0- (0.01,0) [-10|40] "A" Computer
+ SG_ StateOfCharge : 32|8@1+ (0.5,0) [0|100] "%" Computer
+
+BO_ 769 WheelEncoder: 8 Odometry
+ SG_ LeftTicks : 0|32@1- (1,0) [0|0] "ticks" Computer
+ SG_ RightTicks : 32|32@1- (1,0) [0|0] "ticks" Computer
+
+BO_ 2566848768 Heartbeat: 2 Computer
+ SG_ Counter : 0|8@1+ (1,0) [0|255] "" Drive,Power,Odometry
+ SG_ EStop : 8|1@1+ (1,0) [0|1] "" Drive,Power
+
+CM_ "MADE UP example bus for a small rover. Not from any real robot or vehicle.
+The ids, scaling and limits were invented for the tracelite demo.";
+CM_ BO_ 769 "Encoder counts since power on. No range is given ([0|0]).";
