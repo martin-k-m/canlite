@@ -4,7 +4,7 @@ What was run, where, and what came out. Every number here was read off a real ru
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 113 tests, 43,049 checks, 0 failures |
+| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 113 tests, 43,052 checks, 0 failures |
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
 | No heap in the library | `make nomalloc` | 11 objects, no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
@@ -68,3 +68,12 @@ Laptop: Ubuntu (WSL2), arm-none-eabi-gcc 14.2.1, QEMU 10.2.1. CI: GitHub Actions
 - `make boot-test BOOT_TEST_ARGS="--jobs 6 --random-kills 200 --out docs/boot-qemu.json"` (laptop, 645 seconds): 4 tests, 194 cuts in flash steps, 200 kills at random moments, 0 failures. CI runs every 8th step and 20 random kills.
 - `make test`: 107 tests, 42,726 checks, 0 failures. 10 new tests for the bootloader and its flash model.
 - Found while doing this, in the test and not in the bootloader: with the bug "record CRC not checked" the simulator itself crashed on a record that named slot 255, and the crash was counted as "bug found". The simulator now handles that record and a crash fails the run. The same look showed that two "bricks" of another bug were an old image that ran, so that has its own count now.
+
+## 23 December 2026: bus-off recovery
+
+Laptop: Ubuntu (WSL2), fresh clone of the branch. CI: GitHub Actions, ubuntu-latest.
+
+- `make test`: 113 tests, 43,052 checks, 0 failures. 6 new tests for bus-off recovery and rule 8.
+- `make busoff-check`: 2,000 random cases, 122,341 good frames, 0 mismatches between the C bus and the Python model. With 127 groups, 10-bit groups, a split idle run lost, a short run kept, or frame slots not counted planted in the C code, it reports mismatches.
+- `tools/mutation-check.sh`: 38 of 38 caught. The first run caught 37: the rule 8 test stopped at REC 128, where counting down by one also gives 127. The test now reaches 160.
+- Rules read in Bosch CAN Specification 2.0 (1991), Part A, fault confinement, rules 8 and 12.

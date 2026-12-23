@@ -492,24 +492,24 @@ static void test_recover_shortcut_needs_a_quiet_bus(void) {
     CHECK(can_bus_request_recovery(&bus, 7) == CL_ERR_ARG);
 }
 
-/* Rule 8. Four senders go bus-off one after another: a receiver collects 128 errors. */
+/* Rule 8. Five senders go bus-off one after another: a receiver collects 160 errors. */
 static void test_passive_receiver_drops_to_127_on_success(void) {
     static can_bus_t bus;
     REQUIRE(can_bus_init(&bus, 500000) == CL_OK);
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 7; i++) {
         REQUIRE(can_bus_add_node(&bus, false) == i);
     }
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         can_frame_t f = mk(0x100 + (uint32_t)i, 8, 0);
         REQUIRE(can_bus_send(&bus, i, &f) == CL_OK);
         can_bus_inject_bit_flip(&bus, 30, 32);
         REQUIRE(can_bus_run(&bus, 32) == 32);
     }
-    CHECK(bus.node[5].rec == 128 && bus.node[5].state == CAN_NODE_PASSIVE);
+    CHECK(bus.node[6].rec == 160 && bus.node[6].state == CAN_NODE_PASSIVE);
     can_frame_t f = mk(0x300, 1, 1);
-    REQUIRE(can_bus_send(&bus, 4, &f) == CL_OK);
+    REQUIRE(can_bus_send(&bus, 5, &f) == CL_OK);
     CHECK(can_bus_step(&bus));
-    CHECK(bus.node[5].rec == 127 && bus.node[5].state == CAN_NODE_ACTIVE);
+    CHECK(bus.node[6].rec == 127 && bus.node[6].state == CAN_NODE_ACTIVE);
 }
 
 void run_can_bus_tests(void) {
