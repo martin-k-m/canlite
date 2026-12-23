@@ -28,11 +28,14 @@ static void emit(can_bus_t *bus, can_event_kind_t kind, int node, const can_fram
     bus->on_event(bus->event_ctx, &ev);
 }
 
+#define RECOVERY_GROUP_BITS 11U
+#define RECOVERY_GROUPS 128U
+
 /* Counters decide the state: > 255 TEC is bus-off, > 127 on either is passive. */
 static void update_state(can_bus_t *bus, int idx) {
     can_node_t *n = &bus->node[idx];
     if (n->state == CAN_NODE_BUS_OFF) {
-        return; /* only can_bus_recover() leaves bus-off */
+        return; /* only a finished recovery leaves bus-off */
     }
     can_node_state_t next = CAN_NODE_ACTIVE;
     if (n->tec > 255U) {
@@ -48,6 +51,56 @@ static void update_state(can_bus_t *bus, int idx) {
         emit(bus, CAN_EV_ERROR, idx, NULL, CANB_ERR_BUSOFF, next);
     }
     emit(bus, CAN_EV_STATE, idx, NULL, 0U, next);
+}
+
+static void finish_recovery(can_bus_t *bus, int idx) {
+    can_node_t *n = &bus->node[idx];
+    n->recovering = false;
+    n->tec = 0U;
+    n->rec = 0U;
+    n->state = CAN_NODE_ACTIVE;
+    emit(bus, CAN_EV_STATE, idx, NULL, 0U, CAN_NODE_ACTIVE);
+}
+
+/* A frame slot ended: every recovering node saw one group of 11 recessive bits. Any
+ * shorter run of idle bits before the frame was cut off by its start bit. */
+static void recovery_frame_slot(can_bus_t *bus) {
+    for (unsigned i = 0; i < CAN_BUS_MAX_NODES; i++) {
+        can_node_t *n = &bus->node[i];
+        if (!n->recovering) {
+            continue;
+        }
+        n->recovery_ns = 0U;
+        n->recovery_count++;
+        if (n->recovery_count >= RECOVERY_GROUPS) {
+            finish_recovery(bus, (int)i);
+        }
+    }
+}
+
+/* Idle time left until this node has seen all its groups. */
+static uint64_t recovery_left_ns(const can_bus_t *bus, const can_node_t *n) {
+    const uint64_t group = (uint64_t)RECOVERY_GROUP_BITS * bus->bit_ns;
+    return ((uint64_t)(RECOVERY_GROUPS - n->recovery_count) * group) - n->recovery_ns;
+}
+
+/* The bus is idle (recessive) for dt nanoseconds. */
+static void pass_idle(can_bus_t *bus, uint64_t dt) {
+    const uint64_t group = (uint64_t)RECOVERY_GROUP_BITS * bus->bit_ns;
+    bus->now_ns += dt;
+    for (unsigned i = 0; i < CAN_BUS_MAX_NODES; i++) {
+        can_node_t *n = &bus->node[i];
+        if (!n->recovering) {
+            continue;
+        }
+        if (dt >= recovery_left_ns(bus, n)) {
+            finish_recovery(bus, (int)i);
+        } else {
+            const uint64_t total = n->recovery_ns + dt;
+            n->recovery_count = (uint16_t)(n->recovery_count + (uint16_t)(total / group));
+            n->recovery_ns = total % group;
+        }
+    }
 }
 
 static void tx_pop(can_node_t *n) {
@@ -169,7 +222,28 @@ cl_status_t can_bus_idle_until(can_bus_t *bus, uint64_t t_ns) {
             return CL_ERR_STATE;
         }
     }
-    bus->now_ns = t_ns;
+    /* Stop at each recovery on the way, so its event carries the right time. */
+    while (bus->now_ns < t_ns) {
+        uint64_t dt = t_ns - bus->now_ns;
+        bool frames_waiting = false;
+        for (unsigned i = 0; i < CAN_BUS_MAX_NODES; i++) {
+            const can_node_t *n = &bus->node[i];
+            if (!n->recovering) {
+                continue;
+            }
+            const uint64_t left = recovery_left_ns(bus, n);
+            if (left < dt) {
+                dt = left;
+                frames_waiting = n->tx_count > 0U;
+            } else if (left == dt) {
+                frames_waiting = frames_waiting || n->tx_count > 0U;
+            }
+        }
+        pass_idle(bus, dt);
+        if (frames_waiting && bus->now_ns < t_ns) {
+            return CL_AGAIN;
+        }
+    }
     return CL_OK;
 }
 
@@ -194,6 +268,23 @@ void can_bus_inject_bit_flip(can_bus_t *bus, size_t bit_index, uint32_t count) {
     }
 }
 
+cl_status_t can_bus_request_recovery(can_bus_t *bus, int node) {
+    if (!node_ok(bus, node)) {
+        return CL_ERR_ARG;
+    }
+    can_node_t *n = &bus->node[node];
+    if (n->state != CAN_NODE_BUS_OFF) {
+        return CL_ERR_STATE;
+    }
+    if (n->recovering) {
+        return CL_ERR_BUSY;
+    }
+    n->recovering = true;
+    n->recovery_count = 0U;
+    n->recovery_ns = 0U;
+    return CL_OK;
+}
+
 cl_status_t can_bus_recover(can_bus_t *bus, int node) {
     if (!node_ok(bus, node)) {
         return CL_ERR_ARG;
@@ -202,12 +293,16 @@ cl_status_t can_bus_recover(can_bus_t *bus, int node) {
     if (n->state != CAN_NODE_BUS_OFF) {
         return CL_ERR_STATE;
     }
-    bus->now_ns += (uint64_t)128U * 11U * bus->bit_ns;
-    n->tec = 0U;
-    n->rec = 0U;
-    n->state = CAN_NODE_ACTIVE;
-    emit(bus, CAN_EV_STATE, node, NULL, 0U, CAN_NODE_ACTIVE);
-    return CL_OK;
+    for (unsigned i = 0; i < CAN_BUS_MAX_NODES; i++) {
+        const can_node_t *other = &bus->node[i];
+        if (other->attached && other->state != CAN_NODE_BUS_OFF && other->tx_count > 0U) {
+            return CL_ERR_STATE;
+        }
+    }
+    if (!n->recovering) {
+        (void)can_bus_request_recovery(bus, node);
+    }
+    return can_bus_idle_until(bus, bus->now_ns + recovery_left_ns(bus, n));
 }
 
 /* ---------------------------------------------------------- one frame slot */
@@ -237,10 +332,7 @@ static void frame_error(can_bus_t *bus, const bool *sending, uint32_t err_class)
     }
 }
 
-bool can_bus_step(can_bus_t *bus) {
-    if (bus == NULL) {
-        return false;
-    }
+static bool play_slot(can_bus_t *bus) {
     can_bits_t stream[CAN_BUS_MAX_NODES];
     bool sending[CAN_BUS_MAX_NODES] = {false};
     unsigned nsend = 0U;
@@ -381,12 +473,26 @@ bool can_bus_step(can_bus_t *bus) {
         } else if (is_receiver(bus, sending, i)) {
             nd->rx_ok++;
             rx_push(nd, &heard);
-            if (nd->rec > 0U) {
+            /* Rule 8: an error-passive receiver drops to 127 (the spec allows
+             * 119 to 127), otherwise it counts down by one. */
+            if (nd->rec > 127U) {
+                nd->rec = 127U;
+            } else if (nd->rec > 0U) {
                 nd->rec--;
             }
         }
         update_state(bus, (int)i);
     }
+    return true;
+}
+
+bool can_bus_step(can_bus_t *bus) {
+    if (bus == NULL || !play_slot(bus)) {
+        return false;
+    }
+    /* Good or damaged, the slot is over. Counted last, so a node that comes back here
+     * did not take part in this frame. */
+    recovery_frame_slot(bus);
     return true;
 }
 

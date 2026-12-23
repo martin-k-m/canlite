@@ -371,7 +371,154 @@ static void test_idle_until(void) {
     CHECK(bus.now_ns == 5000);
 }
 
+/* Node 0 is driven to bus-off and keeps its frame queued if keep is true. Nodes 1 and 2
+ * stay healthy. */
+static bool bus_off_setup(can_bus_t *bus, bool keep) {
+    if (can_bus_init(bus, 500000) != CL_OK) {
+        return false;
+    }
+    for (int i = 0; i < 3; i++) {
+        if (can_bus_add_node(bus, false) != i) {
+            return false;
+        }
+    }
+    can_frame_t f = mk(0x123, 8, 0);
+    if (can_bus_send(bus, 0, &f) != CL_OK) {
+        return false;
+    }
+    can_bus_inject_bit_flip(bus, 30, 32);
+    if (can_bus_run(bus, 32) != 32) {
+        return false;
+    }
+    if (!keep) {
+        bus->node[0].tx_count = 0U;
+    }
+    return bus->node[0].state == CAN_NODE_BUS_OFF;
+}
+
+static bool send_one(can_bus_t *bus) {
+    can_frame_t f = mk(0x200, 2, 7);
+    return can_bus_send(bus, 1, &f) == CL_OK && can_bus_step(bus);
+}
+
+/* 128 groups of 11 recessive bits, one per frame on a bus with no idle time. */
+static void test_recovery_on_a_busy_bus_takes_128_frames(void) {
+    static can_bus_t bus;
+    log_t log = {.n = 0};
+    REQUIRE(bus_off_setup(&bus, false));
+    CHECK(can_bus_request_recovery(&bus, 0) == CL_OK);
+    CHECK(can_bus_request_recovery(&bus, 0) == CL_ERR_BUSY);
+    can_bus_set_event_sink(&bus, sink, &log);
+    for (int i = 0; i < 127; i++) {
+        REQUIRE(send_one(&bus));
+        can_frame_t got;
+        REQUIRE(can_bus_recv(&bus, 2, &got) == CL_OK);
+    }
+    CHECK(bus.node[0].state == CAN_NODE_BUS_OFF && bus.node[0].recovery_count == 127);
+    CHECK(bus.node[0].rx_ok == 0); /* it takes no part meanwhile */
+    log.n = 0;
+    REQUIRE(send_one(&bus));
+    CHECK(bus.node[0].state == CAN_NODE_ACTIVE && bus.node[0].tec == 0);
+    REQUIRE(log.n == 2 && log.ev[1].kind == CAN_EV_STATE);
+    CHECK(log.ev[1].t_ns == bus.now_ns && log.ev[1].node == 0);
+    CHECK(bus.node[0].rx_ok == 0); /* the 128th frame itself was not received */
+    REQUIRE(send_one(&bus));
+    CHECK(bus.node[0].rx_ok == 1);
+}
+
+static void test_recovery_counts_idle_groups(void) {
+    static can_bus_t bus;
+    log_t log = {.n = 0};
+    REQUIRE(bus_off_setup(&bus, false));
+    CHECK(can_bus_request_recovery(&bus, 0) == CL_OK);
+    /* 10 idle bits, then a start bit: the short run is lost. */
+    CHECK(can_bus_idle_until(&bus, bus.now_ns + 10U * 2000U) == CL_OK);
+    REQUIRE(send_one(&bus));
+    CHECK(can_bus_idle_until(&bus, bus.now_ns + 1U * 2000U) == CL_OK);
+    CHECK(bus.node[0].recovery_count == 1);
+    /* a run split over two calls adds up: 1 + 10 bits is one group */
+    CHECK(can_bus_idle_until(&bus, bus.now_ns + 10U * 2000U) == CL_OK);
+    CHECK(bus.node[0].recovery_count == 2);
+    can_bus_set_event_sink(&bus, sink, &log);
+    const uint64_t back = bus.now_ns + (uint64_t)126 * 11 * 2000;
+    CHECK(can_bus_idle_until(&bus, back - 1U) == CL_OK);
+    CHECK(bus.node[0].state == CAN_NODE_BUS_OFF && log.n == 0);
+    CHECK(can_bus_idle_until(&bus, back + 5000U) == CL_OK);
+    CHECK(bus.node[0].state == CAN_NODE_ACTIVE && bus.now_ns == back + 5000U);
+    REQUIRE(log.n == 1);
+    CHECK(log.ev[0].t_ns == back);
+}
+
+static void test_damaged_frames_count_towards_recovery(void) {
+    static can_bus_t bus;
+    REQUIRE(bus_off_setup(&bus, false));
+    CHECK(can_bus_request_recovery(&bus, 0) == CL_OK);
+    can_bus_inject_bit_flip(&bus, 30, 3); /* receivers see an error */
+    can_frame_t f = mk(0x200, 2, 7);
+    REQUIRE(can_bus_send(&bus, 1, &f) == CL_OK);
+    CHECK(can_bus_run(&bus, 10) == 4);
+    CHECK(bus.node[0].recovery_count == 4);
+    can_frame_t g = mk(0x200, 2, 0xF0); /* same id, other data: a bit error */
+    REQUIRE(can_bus_send(&bus, 1, &f) == CL_OK && can_bus_send(&bus, 2, &g) == CL_OK);
+    CHECK(can_bus_step(&bus));
+    CHECK(bus.node[0].recovery_count == 5);
+}
+
+static void test_recovery_with_a_frame_waiting(void) {
+    static can_bus_t bus;
+    REQUIRE(bus_off_setup(&bus, true));
+    const uint64_t back = bus.now_ns + (uint64_t)128 * 11 * 2000;
+    CHECK(can_bus_request_recovery(&bus, 0) == CL_OK);
+    CHECK(can_bus_idle_until(&bus, back + 100000U) == CL_AGAIN);
+    CHECK(bus.now_ns == back && bus.node[0].state == CAN_NODE_ACTIVE);
+    CHECK(can_bus_step(&bus));
+    CHECK(bus.node[0].tx_ok == 1);
+}
+
+static void test_recover_shortcut_needs_a_quiet_bus(void) {
+    static can_bus_t bus;
+    REQUIRE(bus_off_setup(&bus, false));
+    can_frame_t f = mk(0x200, 2, 7);
+    REQUIRE(can_bus_send(&bus, 1, &f) == CL_OK);
+    CHECK(can_bus_recover(&bus, 0) == CL_ERR_STATE);
+    CHECK(bus.node[0].state == CAN_NODE_BUS_OFF);
+    CHECK(can_bus_request_recovery(&bus, 0) == CL_OK);
+    CHECK(can_bus_step(&bus));
+    /* one group already counted by that frame, so 127 are left */
+    const uint64_t before = bus.now_ns;
+    CHECK(can_bus_recover(&bus, 0) == CL_OK);
+    CHECK(bus.now_ns - before == (uint64_t)127 * 11 * 2000);
+    CHECK(can_bus_request_recovery(&bus, 0) == CL_ERR_STATE);
+    CHECK(can_bus_request_recovery(&bus, 7) == CL_ERR_ARG);
+}
+
+/* Rule 8. Four senders go bus-off one after another: a receiver collects 128 errors. */
+static void test_passive_receiver_drops_to_127_on_success(void) {
+    static can_bus_t bus;
+    REQUIRE(can_bus_init(&bus, 500000) == CL_OK);
+    for (int i = 0; i < 6; i++) {
+        REQUIRE(can_bus_add_node(&bus, false) == i);
+    }
+    for (int i = 0; i < 4; i++) {
+        can_frame_t f = mk(0x100 + (uint32_t)i, 8, 0);
+        REQUIRE(can_bus_send(&bus, i, &f) == CL_OK);
+        can_bus_inject_bit_flip(&bus, 30, 32);
+        REQUIRE(can_bus_run(&bus, 32) == 32);
+    }
+    CHECK(bus.node[5].rec == 128 && bus.node[5].state == CAN_NODE_PASSIVE);
+    can_frame_t f = mk(0x300, 1, 1);
+    REQUIRE(can_bus_send(&bus, 4, &f) == CL_OK);
+    CHECK(can_bus_step(&bus));
+    CHECK(bus.node[5].rec == 127 && bus.node[5].state == CAN_NODE_ACTIVE);
+}
+
 void run_can_bus_tests(void) {
+    RUN(test_recovery_on_a_busy_bus_takes_128_frames);
+    RUN(test_recovery_counts_idle_groups);
+    RUN(test_damaged_frames_count_towards_recovery);
+    RUN(test_recovery_with_a_frame_waiting);
+    RUN(test_recover_shortcut_needs_a_quiet_bus);
+    RUN(test_passive_receiver_drops_to_127_on_success);
     RUN(test_basic_delivery_and_time);
     RUN(test_arbitration_lowest_id_wins);
     RUN(test_extended_vs_standard_priority);
