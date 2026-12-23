@@ -1,6 +1,6 @@
 # Debugging walkthrough with gdb
 
-About ten minutes. All of this is QEMU: gdb talks to the emulator's built-in debug server, the same way it would talk to a debug probe.
+All of this is QEMU: gdb talks to the emulator's built-in debug server, the same way it would talk to a debug probe.
 
 ## Start
 

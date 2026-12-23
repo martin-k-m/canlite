@@ -4,23 +4,9 @@ How canlite works, in plain words.
 
 The code was written with Claude Code (an AI assistant) under Martin Muskov's direction. Everything here is simulated. None of it has run on real hardware.
 
-## The ten-minute tour
-
-Run these in order. Each one shows one idea.
-
-1. `make test` and look at the last line: `107 tests, 42726 checks, 0 failures`. The tests run with AddressSanitizer (finds memory bugs) and UBSan (finds undefined behaviour).
-2. `make examples && build/waveforms can`. You see one CAN frame cut into fields, with the stuff bits in brackets. Open `src/can.c` and find `enc_bit`. That function is the stuffing rule: after five equal bits it adds the opposite bit.
-3. `build/can_bus_demo`. Read the log from the top. Find the first frame `1014...` (ISO-TP first frame), the flow control `3003..`, the error frames `20000088`, and the line "node 0 is now bus-off".
-4. `build/waveforms i2c` and `build/waveforms spi`. Look at the labels under the I2C picture. Look at how MOSI changes in mode 0 versus mode 1.
-5. `build/sensor_demo trace.txt` then `cat trace.txt`. That is what a logic analyser would decode. Match each line to a part of `drivers/temp_sensor.c`.
-6. `tools/vcan_demo.sh`. Real Linux kernel code receives and sends messages with canlite's ISO-TP. All lines say PASS.
-7. `tools/mutation-check.sh isotp-sequence-number-wrong`. It breaks the code on purpose in a scratch copy and shows the tests notice.
-8. `make rta RTA_SETS=300`. Python computes how late each CAN message can be, and the simulated bus tries to break that number. Read "How late can a CAN message be?" below.
-9. `make boot-check`. The power is cut at every flash step of a firmware update. Read "A firmware update that survives power loss" below.
-
 ## The firmware
 
-`firmware/` runs this library under FreeRTOS on an emulated Cortex-M3 (QEMU). Read [firmware/README.md](firmware/README.md), then do [firmware/DEBUGGING.md](firmware/DEBUGGING.md).
+`firmware/` runs this library under FreeRTOS on an emulated Cortex-M3 (QEMU). See [firmware/README.md](firmware/README.md), and [firmware/DEBUGGING.md](firmware/DEBUGGING.md) for debugging it with gdb.
 
 ## Words you need
 
@@ -180,8 +166,6 @@ The numbers look like UDS, the diagnostic protocol of cars. It is not a UDS impl
 **How the power is cut.** The flash model counts erase and write steps. The test says "stop in step n, after k bytes" or "in step n, each bit has changed or not, at random". On the computer, everything except the flash array is then thrown away and the device starts again. In QEMU the flash is a file on disk. The test kills QEMU, which loses RAM, registers and peripherals, and starts a new one with the same file.
 
 **What the test asks after each cut.** Does a complete, working image run? Is it the old or the new one, byte for byte? Did the record ever point at an incomplete image? Does the next update work?
-
-**Try it.** `make boot-check` prints one line per sweep and one per planted bug. To see one rule matter, open `boot/boot_state.c`, change `BOOT_RECORD_ADDR(1U - sector)` to `BOOT_RECORD_ADDR(sector)` and run `make boot-check` again.
 
 **CRC is not a signature.** A CRC catches damage. Anyone can compute one, so anyone can make an image that passes. A real product checks a signature with a public key in the bootloader.
 
