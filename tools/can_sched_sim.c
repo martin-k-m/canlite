@@ -25,12 +25,12 @@
 #define SENDERS 7
 #define INTERMISSION_BITS 3U
 #define ERROR_BITS 31U /* as ERROR_BITS in tools/can_rta.py */
-#define MAX_ERRORS 16  /* fewer than the 32 that would take one sender to bus-off */
+#define MAX_ERRORS 16 /* fewer than the 32 that would take one sender to bus-off */
 
-static unsigned long attempt;                 /* frames started on this bus */
+static unsigned long attempt; /* frames started on this bus */
 static unsigned long damaged[MAX_ERRORS];
 static int ndamaged;
-static bool damaging;                         /* this step's errors are ours */
+static bool damaging; /* this step's errors are ours */
 
 static void fail(const char *what, unsigned long line) {
     (void)fprintf(stderr, "can_sched_sim: line %lu: %s\n", line, what);

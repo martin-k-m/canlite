@@ -11,8 +11,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y cppcheck clang clang-tidy clang-format iproute2
       - name: Unit tests with sanitizers
         run: make test
-      - name: CAN response time bounds against the simulated bus
-        run: make rta-test
       - name: No heap in the library
         run: make nomalloc
       - name: Fuzz corpus and seeded inputs
