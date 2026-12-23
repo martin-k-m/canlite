@@ -83,10 +83,6 @@ int main(void) {
     char text[128];
     bool started = false;
     while (fgets(text, sizeof(text), stdin) != NULL) {
-        int ext = 0;
-        unsigned id = 0U;
-        unsigned long bits = 0UL;
-        char hex[32];
         if (text[0] == 'N') {
             start(&bus);
             started = true;
@@ -97,10 +93,16 @@ int main(void) {
             if (can_bus_request_recovery(&bus, 0) != CL_OK) {
                 fail("request refused");
             }
-        } else if (sscanf(text, "F %d %x %31s", &ext, &id, hex) == 3) {
-            send(&bus, ext, id, hex);
-        } else if (sscanf(text, "I %lu", &bits) == 1) {
-            if (can_bus_idle_until(&bus, bus.now_ns + (uint64_t)bits * BIT_NS) != CL_OK) {
+        } else if (text[0] == 'F') {
+            char *end = NULL;
+            const long ext = strtol(&text[1], &end, 10);
+            const unsigned long id = strtoul(end, &end, 16);
+            char *hex = end + strspn(end, " ");
+            hex[strcspn(hex, "\n")] = '\0';
+            send(&bus, (int)ext, (unsigned)id, hex);
+        } else if (text[0] == 'I') {
+            const uint64_t bits = strtoul(&text[1], NULL, 10);
+            if (can_bus_idle_until(&bus, bus.now_ns + bits * BIT_NS) != CL_OK) {
                 fail("cannot idle");
             }
         } else {

@@ -432,12 +432,12 @@ static void test_recovery_counts_idle_groups(void) {
     REQUIRE(bus_off_setup(&bus, false));
     CHECK(can_bus_request_recovery(&bus, 0) == CL_OK);
     /* 10 idle bits, then a start bit: the short run is lost. */
-    CHECK(can_bus_idle_until(&bus, bus.now_ns + 10U * 2000U) == CL_OK);
+    CHECK(can_bus_idle_until(&bus, bus.now_ns + (uint64_t)10 * 2000) == CL_OK);
     REQUIRE(send_one(&bus));
-    CHECK(can_bus_idle_until(&bus, bus.now_ns + 1U * 2000U) == CL_OK);
+    CHECK(can_bus_idle_until(&bus, bus.now_ns + (uint64_t)2000) == CL_OK);
     CHECK(bus.node[0].recovery_count == 1);
     /* a run split over two calls adds up: 1 + 10 bits is one group */
-    CHECK(can_bus_idle_until(&bus, bus.now_ns + 10U * 2000U) == CL_OK);
+    CHECK(can_bus_idle_until(&bus, bus.now_ns + (uint64_t)10 * 2000) == CL_OK);
     CHECK(bus.node[0].recovery_count == 2);
     can_bus_set_event_sink(&bus, sink, &log);
     const uint64_t back = bus.now_ns + (uint64_t)126 * 11 * 2000;
