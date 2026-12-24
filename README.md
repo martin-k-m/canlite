@@ -2,11 +2,11 @@
 
 ## In two minutes
 
-CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN controller, and a bootloader for an emulated Cortex-M3 that gets its CAN frames over a UART. The bootloader and the STM32F4 driver are separate and were never joined. **None of it has run on a board.** The numbers below are from CI on 23 and 24 December 2026.
+CAN, ISO-TP, I2C and SPI in C, as firmware is written: a bus simulator, a register-level STM32F4 CAN driver, CAN worst-case timing analysis, and a bootloader with rollback for an emulated Cortex-M3 that gets its CAN frames over a UART (it is not joined to the STM32F4 driver). [tracelite](tracelite/) (C++20) checks CAN and I2C logs. **None of it has run on a board.** The numbers below are from CI on 23 and 24 December 2026.
 
 | Result | Command |
 |---|---|
-| Bootloader for an emulated Cortex-M3, CAN frames over a UART. Its update core on a flash model: 49,852 simulated power cuts (single and in pairs), 0 bricked | `make boot-check` |
+| Bootloader core: 49,852 simulated power cuts (single and in pairs) on a flash model, 0 bricked | `make boot-check` |
 | CAN response time bounds: 5,000 random sets, 42,213 messages, no simulated response above its bound | `make rta RTA_SETS=5000` |
 | STM32F4 CAN driver: 63 host tests against a fake controller, 73 of 73 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
 | ISO-TP between two nodes on the fake controller under random faults: 100,000 seeded runs, 4 bugs found and fixed | `make isotp-adversary` |
@@ -15,6 +15,8 @@ CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN
 One bug the tests found: after bus-off, an ISO-TP send could end as success although frames were dropped. The [failing tests](tests/test_bxcan.c) went in first, then the fix. On this driver, the final result `CL_OK` now means that every frame was acknowledged by at least one other node. It does not mean that the receiving program got the message. [How it works](docs/BXCAN.md#when-is-an-iso-tp-send-done).
 
 **Simulated:** the bus, the CAN controller, the flash chip and the boards. **Not done:** real hardware, real bus timing, interrupt latency, CAN-FD on the STM32 (the chip has none). See [docs/LIMITS.md](docs/LIMITS.md).
+
+Built with Claude Code (an AI coding assistant) under Martin Muskov's direction. [EXPLAIN.md](EXPLAIN.md) explains every part in plain words.
 
 ## Try it
 
@@ -80,8 +82,6 @@ In part 2, a failed frame costs its own length and 17 bits of error frame. That 
 A small C library for CAN, CAN-FD style frames, ISO-TP, I2C and SPI, written the way firmware is written, with simulated buses to test it on.
 
 **Everything here is simulated. Nothing was run on a microcontroller, a real CAN transceiver, a bus analyser or any real I2C or SPI part. The firmware in [firmware/](firmware/README.md) runs on an emulated Cortex-M3 in QEMU, and the STM32F4 part on an emulated Cortex-M4 in Renode.** The one place it touches real software is Linux: the demo runs the ISO-TP code against the Linux kernel's own ISO-TP implementation over a virtual CAN interface (`vcan0`). A virtual interface carries whole frames, not bits and volts. See [docs/LIMITS.md](docs/LIMITS.md) for the full list of what is and is not modelled.
-
-Built with Claude Code (an AI coding assistant) under Martin Muskov's direction. [EXPLAIN.md](EXPLAIN.md) explains every part in plain words.
 
 ## Two parts
 
@@ -339,3 +339,4 @@ docs/              DESIGN, LIMITS, TRACE-FORMAT, QA, sample logs
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
