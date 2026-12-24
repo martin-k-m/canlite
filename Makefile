@@ -8,6 +8,7 @@
 #   make busoff-check  bus-off recovery times against a model written from the spec
 #   make rta         CAN response time bounds against the simulated bus
 #   make boot-check  cut the power at every step of a firmware update
+#   make demo        two CAN nodes end to end, with numbers in simulated bus time
 #   make examples    build the demo programs
 #   make all-checks  everything above except the long fuzz
 
@@ -199,6 +200,18 @@ bxcan-test: $(BUILD)/bxcan_tests
 	$(BUILD)/bxcan_tests
 bxcan-mutants:
 	python3 tools/bxcan_mutants.py
+# Two nodes end to end: transfers, bus-off and recovery, numbers in simulated bus time (computed,
+# not measured). With arm-none-eabi-gcc it also prints flash and RAM of the STM32F446 build.
+.PHONY: demo
+$(BUILD)/can_demo: $(BXCAN_SRC) tools/can_demo.c $(wildcard drivers/bxcan*.h models/bxcan*.h include/canlite/*.h)
+	@mkdir -p $(BUILD)
+	@$(CC) $(WARN) $(INC) -O2 $(filter %.c,$^) -o $@
+demo: $(BUILD)/can_demo
+	@$(BUILD)/can_demo
+	@printf '\n4. Flash and RAM, STM32F446 build (nothing runs on a chip)\n\n'
+	@if echo | arm-none-eabi-gcc --specs=nano.specs -E - >/dev/null 2>&1; then \
+	  $(MAKE) -s -f firmware/stm32f4/Makefile OUT=build/demo-size EXTRA=-DBOARD_HSE_BYPASS demo-size; \
+	else echo "   skipped: needs arm-none-eabi-gcc with newlib"; fi
 # ISO-TP between two nodes while random things go wrong. The same seed gives the same run.
 .PHONY: isotp-adversary isotp-adversary-mutants
 ADVERSARY_FIRST ?= 1
