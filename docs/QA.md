@@ -4,7 +4,7 @@ What was run, where, and what came out. Every number here was read off a real ru
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 169 tests, 611,575 checks, 0 failures (CI, 23 Dec) |
+| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 171 tests, 626,484 checks, 0 failures (CI, 23 Dec) |
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
 | No heap in the library | `make nomalloc` | 17 objects (CI, 23 Dec), no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
@@ -100,12 +100,13 @@ CI only (GitHub Actions, ubuntu-latest).
 
 CI only (GitHub Actions, ubuntu-latest).
 
-- `make test`: 169 tests, 611,575 checks, 0 failures. `make nomalloc`, `make lint`: clean.
-- `make bxcan-test bxcan-mutants`: 54 tests, 568,495 checks, 0 failures; 59 of 59 planted bugs caught.
+- `make test`: 171 tests, 626,484 checks, 0 failures. `make nomalloc`, `make lint`: clean.
+- `make bxcan-test bxcan-mutants`: 56 tests, 583,404 checks, 0 failures; 63 of 63 planted bugs caught.
 - Two known holes closed in the driver's ISO-TP layer: a send whose last frame was queued said `CL_OK` even if bus-off then dropped it, and a bus-off between two polls was not seen. 10 new driver tests were committed first. 8 of them failed (CI red). The other 2 are guards that passed before and must still pass.
 - Found next to them and fixed: a flush or a driver restart in the middle of a message could end as `CL_OK`; a frame of an old message could go out in front of a new one; a send with no partner on the bus could run for ever.
+- Found by a second read of the first fix, with 2 more tests that failed first: a flow control with no room in the driver stopped every timeout, and a flush of an empty queue ended a send. `bxcan_init` also read a field before it was set. All three are fixed.
 - Found by two planted bugs that no test caught: two checks in the first version of the fix did nothing. They were removed.
-- Random faults: 4,101 sends ended with `CL_OK`, none of them wrongly, 1,296 ended with an error, 20 bus-offs were not seen by the ISO-TP layer.
+- Random faults: 4,239 sends ended with `CL_OK`, none of them wrongly, 1,240 ended with an error, 29 bus-offs were not seen by the ISO-TP layer.
 - `make bxcan-ring` failed once in CI on unchanged ring code: ThreadSanitizer did not report the planted ordering bug in that run. The planted bug now gets 10 tries. The real ring still runs once, so a clean run is evidence and not proof.
-- `make bxcan-size`: 6,228 bytes of flash for the driver and ISO-TP. The table is in BXCAN.md.
+- `make bxcan-size`: 6,460 bytes of flash for the driver and ISO-TP. The table is in BXCAN.md.
 - Not run for this change: `make coverage`, `make mutation`, `make fuzz`, the vcan demo (no vcan on the runner).
