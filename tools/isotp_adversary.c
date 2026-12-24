@@ -57,10 +57,14 @@ typedef enum {
 } reason_t;
 
 static const char *const why_text[WHY_COUNT] = {
-    "message longer than the receive buffer", "frame lost in a full FIFO or ring",
-    "receiver restarted its driver",          "receiver was off the bus",
-    "CAN frame repeated on the wire",         "receiving program had not taken the last message",
-    "receiver timed out first"};
+    "message longer than the receive buffer",
+    "frame lost in a full FIFO or ring",
+    "receiver restarted its driver",
+    "receiver was off the bus",
+    "CAN frame repeated on the wire",
+    "receiving program had not taken the last message",
+    "receiver timed out first",
+};
 
 typedef struct {
     size_t len;
@@ -576,6 +580,10 @@ static void judge(side_t *from) {
     }
 }
 
+static bool is_go_on(const side_t *s, const bxcan_msg_t *m) {
+    return m->id == s->tp.cfg.tx_id && m->data[0] == 0x30U;
+}
+
 /* A flow control "go on" that was handed over since `seq` needs a reception it belongs to. */
 static void check_go_on(const side_t *s, uint32_t seq) {
     if (isotp_rx_state(&s->tp) == ISOTP_RX_WAIT_CF) {
@@ -584,13 +592,11 @@ static void check_go_on(const side_t *s, uint32_t seq) {
     bool found = false;
     for (unsigned m = 0; m < BXCAN_MAILBOXES; m++) {
         const bxcan_slot_t *x = &s->can.slot[m];
-        found = found || (x->busy && (int32_t)(x->seq - seq) >= 0 &&
-                          x->msg.id == s->tp.cfg.tx_id && x->msg.data[0] == 0x30U);
+        found = found || (x->busy && (int32_t)(x->seq - seq) >= 0 && is_go_on(s, &x->msg));
     }
     for (size_t i = 0; i < s->can.queued; i++) {
         const bxcan_tx_entry_t *x = &s->queue[i];
-        found = found || ((int32_t)(x->seq - seq) >= 0 && x->msg.id == s->tp.cfg.tx_id &&
-                          x->msg.data[0] == 0x30U);
+        found = found || ((int32_t)(x->seq - seq) >= 0 && is_go_on(s, &x->msg));
     }
     if (found) {
         broken("go_on_without_a_reception", s);
@@ -606,8 +612,8 @@ static void poll_isotp(side_t *s) {
         note(s, "receive error", (unsigned long)(-(int)e));
     }
     s->why[WHY_GAVE_UP] += (e == CL_ERR_TIMEOUT) ? 1U : 0U;
-    const uint32_t gaps = reason_count(s, WHY_LOST) + s->why[WHY_RESTART] + s->why[WHY_ABSENT] +
-                          s->why[WHY_REPEATED];
+    uint32_t gaps = reason_count(s, WHY_LOST);
+    gaps += s->why[WHY_RESTART] + s->why[WHY_ABSENT] + s->why[WHY_REPEATED];
     if (e == CL_ERR_FORM || (e == CL_ERR_SEQ && gaps == 0U)) {
         broken("receive_error_without_a_reason", s);
     }
@@ -688,9 +694,8 @@ static unsigned pick(const unsigned *from, unsigned n) {
     return from[below(n)];
 }
 
-#define PICK(...)                                                                                  \
-    pick((const unsigned[]){__VA_ARGS__}, (unsigned)(sizeof((unsigned[]){__VA_ARGS__}) /           \
-                                                     sizeof(unsigned)))
+#define COUNT(...) (sizeof((unsigned[]){__VA_ARGS__}) / sizeof(unsigned))
+#define PICK(...) pick((const unsigned[]){__VA_ARGS__}, (unsigned)COUNT(__VA_ARGS__))
 
 static void make_plan(void) {
     memset(&plan, 0, sizeof(plan));
@@ -839,10 +844,10 @@ static void report(void) {
 
 /* A run that never meets a fault proves nothing. */
 static bool everything_happened(void) {
-    bool all = total.clean_runs > 0U && total.ok > 0U && total.failed > 0U && total.wraps > 0U &&
-               total.both > 0U && total.errors > 0U && total.bus_offs > 0U &&
-               total.flushes > 0U && total.restarts > 0U && total.unplugs > 0U &&
-               total.stalls > 0U;
+    bool all = total.clean_runs > 0U && total.ok > 0U && total.failed > 0U;
+    all = all && total.wraps > 0U && total.both > 0U && total.errors > 0U && total.bus_offs > 0U;
+    all = all && total.flushes > 0U && total.restarts > 0U && total.unplugs > 0U;
+    all = all && total.stalls > 0U;
     for (unsigned w = 0; w < WHY_COUNT; w++) {
         all = all && total.missing[w] > 0U;
     }
