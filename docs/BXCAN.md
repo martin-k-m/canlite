@@ -37,11 +37,13 @@ The interrupt has its own limit. The FIFO holds 3 frames, and the 4th overwrites
 | 500 kbit/s | 3,008 us | 282 us |
 | 1 Mbit/s | 1,504 us | 141 us |
 
-Other ring sizes scale with N.
+**These times are arithmetic (frames x 47 bits / bit rate). They were not measured or simulated.**
+
+Other ring sizes scale with N for the driver's ring, read with `bxcan_recv` until it is empty. Through ISO-TP it is different: one `bxcan_isotp_poll` call takes at most 32 frames (`MAX_RX_PER_POLL`), so a ring above 32 is not emptied in one poll.
 
 Assumed: every frame passes the filters, the full 3-bit intermission is kept, emptying the ring takes no time, and in the first row the interrupt is served at once. **Interrupt latency, the time the handler takes and the time the main loop takes were not measured.** Nothing was run on a chip.
 
-The tests `test_shortest_frame_is_44_bits` and `test_rx_budget_*` in `tests/test_bxcan.c` check the 44 bits with the frame encoder, the limit on the ring at the edge (one frame later, one frame lost) and this table. The fake controller has no time, so the test hands it frames at the times above.
+What the tests in `tests/test_bxcan.c` show is less than the table. `test_shortest_frame_is_44_bits` checks the frame length with the frame encoder. The fake controller has no time, so `test_rx_budget_of_the_main_loop` only shows that a ring of N slots holds N frames and drops the next one. Its check of the table is the same formula on copied constants. `test_rx_budget_of_the_interrupt` shows that the FIFO takes 3 frames and overruns on the 4th.
 
 ## Where the register facts come from
 

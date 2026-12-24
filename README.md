@@ -11,7 +11,7 @@ CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN
 | STM32F4 CAN driver: 44 host tests against a fake controller, 50 of 50 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
 | Two emulated STM32F4 boards talk ISO-TP in Renode (1,706 frames), 5 of 5 planted bugs caught | `tools/fetch-renode.sh && make bxcan-renode` |
 
-One bug the tests found: after bus-off, an ISO-TP send could end as success although frames were dropped. The [failing test](tests/test_bxcan.c) went in first, then the fix.
+One bug the tests found: after bus-off, an ISO-TP send could end as success although frames were dropped. The [failing test](tests/test_bxcan.c) went in first, then the fix. `CL_OK` still only means queued: a bus-off after the last frame is queued can drop frames, up to a whole short message with a 32-frame queue.
 
 **Simulated:** the bus, the CAN controller, the flash chip and the boards. **Not done:** real hardware, real bus timing, interrupt latency, CAN-FD on the STM32 (the chip has none). See [docs/LIMITS.md](docs/LIMITS.md).
 
