@@ -4,7 +4,7 @@ What was run, where, and what came out. Every number here was read off a real ru
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 179 tests, 624,931 checks, 0 failures (CI, 24 Dec) |
+| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 180 tests, 624,942 checks, 0 failures (CI, 24 Dec) |
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
 | No heap in the library | `make nomalloc` | 17 objects (CI, 23 Dec), no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
@@ -143,3 +143,14 @@ Written tests for each went in before the fix and failed in CI. The first fix fo
 The harness had mistakes too: several rules were wrong or too strict at first and had to be corrected, for example for a single frame that CAN repeats, or a flush that also throws away the flow control for the other node.
 
 Not covered: real timing and a real bus, more than two ISO-TP nodes, 29-bit identifiers, CAN-FD, the WAIT flow control, a node that misses frames which another node acknowledges without noticing it itself. `make coverage`, `make mutation`, `make fuzz` and the vcan demo were not run for this change.
+
+## 24 December 2026: the two changes above in one branch
+
+The manual check and the ISO-TP attack were written side by side. This is both together. CI only.
+
+- `make test`: 180 tests, 624,942 checks, 0 failures. `make bxcan-test bxcan-mutants`: 62 tests, 581,818 checks, 0 failures; 72 of 72 planted bugs caught.
+- `make isotp-adversary`: 100,000 seeds, no rule broken. 9,094,646 sends: 3,370,970 ended with `CL_OK`, 5,723,676 with an error. In 431,368 of the `CL_OK` sends the other program did not get the message, each time for one of the seven known reasons. `make isotp-adversary-mutants`: 33 of 33 caught.
+- Random faults in the host tests: 4,304 sends ended with `CL_OK`, none of them wrongly, 1,165 ended with an error, 38 bus-offs were not seen by the ISO-TP layer.
+- `make bxcan-size`: 6,816 bytes of flash and 456 bytes of structs in RAM for the driver and ISO-TP.
+- The sections above give the numbers of each change alone.
+

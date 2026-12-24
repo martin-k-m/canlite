@@ -70,7 +70,7 @@ A send can end with other errors too, for example when the receiver has no room:
 
 **An error can be too careful.** If all frames got through and bus-off comes before the next `bxcan_isotp_poll`, the result can be an error. A flush that throws away only other frames of this node also ends the send. So an error means "not known to have arrived". If you send again, the receiver may get the message twice.
 
-One test, `test_isotp_ok_only_if_all_frames_got_through`, puts failed frames, bus-off, recovery and flushes at random register accesses and counts the acknowledged frames by itself. In CI: 4,239 sends ended with `CL_OK`, all of them complete, and 1,240 ended with an error. 29 bus-offs came and went without the ISO-TP layer seeing them.
+One test, `test_isotp_ok_only_if_all_frames_got_through`, puts failed frames, bus-off, recovery and flushes at random register accesses and counts the acknowledged frames by itself. In CI: 4,304 sends ended with `CL_OK`, all of them complete, and 1,165 ended with an error. 38 bus-offs came and went without the ISO-TP layer seeing them.
 
 ## What the receiver promises
 
@@ -88,12 +88,12 @@ From `make bxcan-size` in CI: arm-none-eabi-gcc 13.2.1, `-O2`, Cortex-M4 without
 
 | Part | Flash (bytes) | Its struct in RAM (bytes) |
 |---|---|---|
-| Driver, `bxcan.o` | 3,964 | 248 |
+| Driver, `bxcan.o` | 3,972 | 248 |
 | ISO-TP on the driver, `bxcan_isotp.o` | 1,036 | 112 |
 | ISO-TP, `isotp.o` | 1,808 | 96 |
-| Sum | 6,808 | 456 |
+| Sum | 6,816 | 456 |
 
-The driver also has 4 bytes of static RAM, a counter. The other two objects have none. You pass in the buffers. The test firmware uses 512 bytes for 32 received frames, 384 for 16 frames to send and 4,095 for one ISO-TP message. The whole tester program is 10,792 bytes of flash and 9,656 bytes of static RAM.
+The driver also has 4 bytes of static RAM, a counter. The other two objects have none. You pass in the buffers. The test firmware uses 512 bytes for 32 received frames, 384 for 16 frames to send and 4,095 for one ISO-TP message. The whole tester program is 10,800 bytes of flash and 9,656 bytes of static RAM.
 
 Stack frames of single functions (`-fstack-usage`), in bytes: `bxcan_init` 168, `bxcan_isotp_poll` 160, `tx_pump` 96, `bxcan_irq_rx0` 64, `bxcan_irq_tx` 40, `isotp_poll` 32, `bxcan_send` 32, `bxcan_poll` 24, `bxcan_irq_sce` 12. A frame does not include the functions it calls. The deepest call chain was not worked out, and the most stack used at run time was not measured.
 
@@ -193,10 +193,10 @@ The errata sheet has one entry for bxCAN. The others here concern the core, the 
 
 ## How it is tested
 
-| Check | Command | Result on 23 Dec 2026 |
+| Check | Command | Result on 24 Dec 2026 |
 |---|---|---|
-| Host tests with ASan and UBSan | `make bxcan-test` | 61 tests, 581,807 checks, 0 failures |
-| Planted bugs | `make bxcan-mutants` | 71 of 71 caught |
+| Host tests with ASan and UBSan | `make bxcan-test` | 62 tests, 581,818 checks, 0 failures |
+| Planted bugs | `make bxcan-mutants` | 72 of 72 caught |
 | Two nodes under random faults | `make isotp-adversary` | 100,000 runs, no rule broken |
 | Planted bugs in that | `make isotp-adversary-mutants` | 33 of 33 caught. 3 more were not found by it, only by the host tests |
 | Ring buffer with two real threads, ThreadSanitizer | `make bxcan-ring` | 300,000 messages, no race. With the ordering taken out, the race is reported |
