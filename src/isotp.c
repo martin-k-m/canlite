@@ -174,6 +174,12 @@ static void rx_abort(isotp_t *it, cl_status_t why) {
     it->rx_error = why;
 }
 
+void isotp_rx_fail(isotp_t *it, cl_status_t why) {
+    if (it != NULL && it->rx_state == ISOTP_RX_WAIT_CF) {
+        rx_abort(it, why);
+    }
+}
+
 /* ------------------------------------------------------------- receiving */
 
 static void on_single_frame(isotp_t *it, const can_frame_t *f) {

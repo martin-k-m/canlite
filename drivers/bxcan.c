@@ -202,6 +202,7 @@ cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg) {
     memset(can, 0, sizeof(*can));
     can->tx_drops = ++drop_serial; /* *can may be uninitialised, so do not count in it */
     can->drop_why = CL_ERR_NO_ACK;
+    can->started = can->tx_drops;
     can->cfg = c;
     can->rx.buf = c.rx_buf;
     can->rx.mask = (uint32_t)c.rx_cap - 1U;
@@ -676,6 +677,13 @@ bxcan_errors_t bxcan_errors(const bxcan_t *can) {
 
 static uint32_t counter(const bxcan_t *can, bxcan_counter_t which) {
     return atomic_load_explicit(&can->n[which], memory_order_relaxed);
+}
+
+/* The interrupt counts a loss before it stores the next frame, and that store is a release. So who
+ * has taken that frame sees the count. */
+uint32_t bxcan_rx_gaps(const bxcan_t *can) {
+    return counter(can, BXCAN_N_OVERRUN) + counter(can, BXCAN_N_RING_FULL) +
+           counter(can, BXCAN_N_RECOVERED);
 }
 
 bxcan_stats_t bxcan_get_stats(const bxcan_t *can) {

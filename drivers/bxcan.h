@@ -150,6 +150,7 @@ typedef struct {
      * no, then every frame with that identifier was acknowledged. */
     uint32_t tx_drops;
     cl_status_t drop_why; /* CL_ERR_BUS_OFF, or CL_ERR_NO_ACK for the other two */
+    uint32_t started;     /* a new number at each bxcan_init */
     bxcan_ring_t rx;
     /* Shared by bxcan_send and the interrupts. Touch only with interrupts off. */
     bxcan_slot_t slot[BXCAN_MAILBOXES];
@@ -170,6 +171,10 @@ cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg);
 cl_status_t bxcan_send(bxcan_t *can, const can_frame_t *f);
 /* Oldest received frame, or CL_AGAIN. */
 cl_status_t bxcan_recv(bxcan_t *can, can_frame_t *out);
+/* A number that changes when received frames may be missing: the FIFO or the ring was full, or the
+ * node was bus-off and is back. A frame that came after the gap is never handed out before the
+ * number has changed. bxcan_init loses frames too: it changes can->started. */
+uint32_t bxcan_rx_gaps(const bxcan_t *can);
 /* true once every accepted frame was acknowledged or discarded. */
 bool bxcan_tx_idle(const bxcan_t *can);
 /* true while a frame with this identifier (and CAN_FLAG_EXT, CAN_FLAG_RTR) is not yet sent. */
