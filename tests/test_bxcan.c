@@ -1303,6 +1303,75 @@ static void test_tx_flush_on_the_wire(void) {
     CHECK(s.tx_discarded == 1 && s.tx_ok == 1 && s.tx_requeued == 0);
 }
 
+/* ---- ISO-TP and bus-off ---- */
+
+/* The sender goes bus-off in the middle of a message. It must not report success. */
+static void test_isotp_bus_off_mid_message(void) {
+    static uint8_t msg[500];
+    memset(msg, 0x5A, sizeof(msg));
+    fresh_start();
+    endpoint_start(&ea, &na, 0x7E0, 0x7E8, 0);
+    endpoint_start(&eb, &nb, 0x7E8, 0x7E0, 0);
+    CHECK(isotp_send(&ea.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+    run_ms(5, true);
+    REQUIRE(isotp_tx_state(&ea.tp) == ISOTP_TX_SEND_CF);
+    bxcan_model_set_counters(&na.hw, 256, 0);
+    (void)serve(&na);
+    run_ms(150, true);
+    CHECK(isotp_tx_state(&ea.tp) == ISOTP_TX_IDLE);
+    CHECK(isotp_tx_result(&ea.tp) == CL_ERR_BUS_OFF);
+    const uint8_t *got = NULL;
+    size_t len = 0;
+    CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_AGAIN);
+    CHECK(isotp_rx_error(&eb.tp) == CL_ERR_TIMEOUT);
+
+    /* After recovery the next message goes through whole. */
+    CHECK(bxcan_recover(&na.can) == CL_OK);
+    run_ms(10, true);
+    bxcan_model_quiet(&na.hw, 128);
+    run_ms(2, true);
+    CHECK(isotp_send(&ea.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+    run_ms(100, true);
+    CHECK(isotp_tx_result(&ea.tp) == CL_OK);
+    CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_OK && len == sizeof(msg));
+}
+
+/* Bus-off while waiting for flow control: no reason to wait for the timeout. */
+static void test_isotp_bus_off_waiting_for_flow_control(void) {
+    static const uint8_t msg[20] = {1, 2, 3};
+    fresh_start();
+    endpoint_start(&ea, &na, 0x7E0, 0x7E8, 0);
+    CHECK(isotp_send(&ea.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+    CHECK(bxcan_isotp_poll(&ea.link, clock_ms) == CL_OK);
+    REQUIRE(isotp_tx_state(&ea.tp) == ISOTP_TX_WAIT_FC);
+    bxcan_model_set_counters(&na.hw, 256, 0);
+    (void)serve(&na);
+    (void)bxcan_poll(&na.can);
+    CHECK(bxcan_isotp_poll(&ea.link, clock_ms) == CL_ERR_BUS_OFF);
+    CHECK(isotp_tx_state(&ea.tp) == ISOTP_TX_IDLE);
+    CHECK(isotp_tx_result(&ea.tp) == CL_ERR_BUS_OFF);
+}
+
+/* A frame that the driver had no room for yet is dropped by bus-off. ISO-TP already counted it
+ * as sent, so the result has to be taken back. */
+static void test_isotp_bus_off_with_a_frame_waiting(void) {
+    static const uint8_t msg[5] = {1, 2, 3, 4, 5};
+    fresh_start();
+    endpoint_start(&ea, &na, 0x7E0, 0x7E8, 0);
+    for (uint32_t i = 0; i < TX_CAP; i++) {
+        CHECK(send_id(&na, 0x100U + i, 0) == CL_OK);
+    }
+    CHECK(isotp_send(&ea.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+    CHECK(bxcan_isotp_poll(&ea.link, clock_ms) == CL_OK);
+    REQUIRE(ea.link.has_waiting);
+    bxcan_model_set_counters(&na.hw, 256, 0);
+    (void)serve(&na);
+    (void)bxcan_poll(&na.can);
+    CHECK(bxcan_isotp_poll(&ea.link, clock_ms) == CL_ERR_BUS_OFF);
+    CHECK(isotp_tx_result(&ea.tp) == CL_ERR_BUS_OFF);
+    CHECK(!ea.link.has_waiting);
+}
+
 void run_bxcan_tests(void) {
     RUN(test_timing_known_values);
     RUN(test_timing_refuses);
@@ -1342,4 +1411,7 @@ void run_bxcan_tests(void) {
     RUN(test_tx_every_order);
     RUN(test_tx_full_queue_refuses_urgent);
     RUN(test_tx_flush_on_the_wire);
+    RUN(test_isotp_bus_off_mid_message);
+    RUN(test_isotp_bus_off_waiting_for_flow_control);
+    RUN(test_isotp_bus_off_with_a_frame_waiting);
 }
