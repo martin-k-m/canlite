@@ -18,6 +18,7 @@
  *                            program, so "CL_OK means delivered" alone is not true and cannot be.
  *   bad_data_delivered       every message handed to the program is one that was sent, whole
  *   delivered_again          in the order of sending, and twice only after a repeated frame
+ *   send_never_ends          also while the faults last, a send ends when nothing moves any more
  *   hang                     when the faults stop, every send and receive ends
  *   dead_afterwards          and then a message goes through each way
  *   failed_without_a_fault   in a run without faults no send may fail
@@ -48,7 +49,7 @@
 typedef enum {
     WHY_TOO_LONG = 0, /* longer than the receive buffer */
     WHY_LOST,         /* acknowledged, then lost in a full FIFO or a full ring */
-    WHY_RESTART,      /* the receiver called bxcan_init, which empties the ring */
+    WHY_RESTART,      /* the receiver called bxcan_init or isotp_init */
     WHY_ABSENT,       /* the receiver was off the bus, or a third node acknowledged for it */
     WHY_REPEATED,     /* a CAN frame came twice, so the sequence number was wrong */
     WHY_BUSY,         /* the program had not taken the message before */
@@ -59,7 +60,7 @@ typedef enum {
 static const char *const why_text[WHY_COUNT] = {
     "message longer than the receive buffer",
     "frame lost in a full FIFO or ring",
-    "receiver restarted its driver",
+    "receiver restarted its driver or ISO-TP",
     "receiver was off the bus",
     "CAN frame repeated on the wire",
     "receiving program had not taken the last message",
@@ -92,10 +93,13 @@ typedef struct {
     unsigned judged;
     bool running;
     unsigned acked; /* frames of the newest message that were acknowledged */
+    unsigned quiet_polls; /* polls since the last sign of life of the running send */
+    uint32_t quiet_from;  /* time of the first of them */
     /* as a receiver */
     int last; /* number of the last message delivered */
     uint32_t why[WHY_COUNT];
     uint32_t old_ring_full; /* counted before the last restart */
+    uint32_t old_dropped;
     unsigned stalled;       /* ms until the main loop runs again */
     unsigned irq_stalled;   /* ms until interrupts run again */
     unsigned flushes;
@@ -111,6 +115,7 @@ typedef struct {
     unsigned bus_off;
     unsigned flush;
     unsigned restart;
+    unsigned start_over;
     unsigned stall;
     unsigned irq_stall;
     unsigned unplug;
@@ -130,7 +135,7 @@ typedef struct {
 
 typedef struct {
     unsigned long runs, clean_runs, sends, ok, failed, delivered, missing[WHY_COUNT];
-    unsigned long bus_offs, flushes, restarts, unplugs, stalls, wraps, both, errors;
+    unsigned long bus_offs, flushes, restarts, start_overs, unplugs, stalls, wraps, both, errors;
     unsigned long broken;
 } totals_t;
 
@@ -274,7 +279,7 @@ static uint32_t reason_count(const side_t *s, reason_t why) {
     if (why == WHY_LOST) {
         return s->why[why] + s->old_ring_full + bxcan_get_stats(&s->can).rx_ring_full;
     }
-    return (why == WHY_BUSY) ? s->tp.rx_dropped : s->why[why];
+    return (why == WHY_BUSY) ? s->old_dropped + s->tp.rx_dropped : s->why[why];
 }
 
 static void frame_acknowledged(side_t *s, const can_frame_t *f) {
@@ -373,6 +378,7 @@ static void wire_end(void) {
             to->why[WHY_ABSENT]++;
         }
         frame_acknowledged(s, &f);
+        s->quiet_polls = 0;
         bxcan_model_tx_end(&s->hw, wire_box, true);
         if (s->hw.tec > 0U && bxcan_model_on_bus(&s->hw)) {
             bxcan_model_set_counters(&s->hw, s->hw.tec - 1U, s->hw.rec);
@@ -449,6 +455,21 @@ static void flush(side_t *s) {
     bxcan_tx_flush(&s->can);
 }
 
+/* The program gives up what it is doing and sets ISO-TP up again. */
+static void start_over(side_t *s) {
+    total.start_overs++;
+    s->why[WHY_RESTART]++;
+    s->old_dropped += s->tp.rx_dropped;
+    flush(s);
+    note(s, "starts over", 0);
+    const isotp_cfg_t c = s->tp.cfg;
+    if (isotp_init(&s->tp, &c, s->rx_buf, s->rx_cap) != CL_OK) {
+        broken("set_up_failed", s);
+    }
+    total.failed += s->running ? 1U : 0U;
+    s->running = false;
+}
+
 static size_t random_length(void) {
     const unsigned r = below(100);
     if (r < 40U) {
@@ -479,6 +500,7 @@ static void start_send(side_t *s, size_t len) {
     note(s, "starts a send, bytes", (unsigned long)len);
     s->started++;
     s->acked = 0;
+    s->quiet_polls = 0;
     s->running = true;
     total.sends++;
 }
@@ -606,6 +628,12 @@ static void check_go_on(const side_t *s, uint32_t seq) {
 static void poll_isotp(side_t *s) {
     const uint32_t seq = s->can.next_seq;
     (void)bxcan_isotp_poll(&s->link, clock_ms);
+    s->quiet_from = (s->quiet_polls == 0U) ? clock_ms : s->quiet_from;
+    s->quiet_polls++;
+    if (s->running && isotp_tx_state(&s->tp) != ISOTP_TX_IDLE && s->quiet_polls > 3U &&
+        clock_ms - s->quiet_from > 3U * TIMEOUT_MS) {
+        broken("send_never_ends", s);
+    }
     check_go_on(s, seq);
     const cl_status_t e = isotp_rx_error(&s->tp);
     if (e != CL_OK) {
@@ -619,12 +647,16 @@ static void poll_isotp(side_t *s) {
     }
 }
 
-static void send_other_frame(side_t *s) {
-    can_frame_t f;
-    memset(&f, 0, sizeof(f));
-    f.id = ((below(2) == 0U) ? 0x100U : 0x7F0U) + number_of(s);
-    f.len = 8;
-    (void)bxcan_send(&s->can, &f);
+/* Up to four more and four less urgent identifiers, so that mailboxes get aborted. */
+static void send_other_frames(side_t *s) {
+    const unsigned n = 1U + below(5);
+    for (unsigned i = 0; i < n; i++) {
+        can_frame_t f;
+        memset(&f, 0, sizeof(f));
+        f.id = ((below(2) == 0U) ? 0x100U : 0x7F0U) + 2U * below(4) + number_of(s);
+        f.len = 8;
+        (void)bxcan_send(&s->can, &f);
+    }
 }
 
 static void main_loop(side_t *s, bool may_send) {
@@ -639,11 +671,14 @@ static void main_loop(side_t *s, bool may_send) {
     if (s->can.state == BXCAN_OFF || chance(plan.restart)) {
         restart(s);
     }
+    if (chance(plan.start_over)) {
+        start_over(s);
+    }
     if (chance(plan.flush)) {
         flush(s);
     }
     if (chance(plan.other_frames)) {
-        send_other_frame(s);
+        send_other_frames(s);
     }
     if (chance(900)) {
         (void)bxcan_poll(&s->can);
@@ -714,6 +749,7 @@ static void make_plan(void) {
     plan.bus_off = PICK(0, 0, 1, 5);
     plan.flush = PICK(0, 0, 5, 20);
     plan.restart = PICK(0, 0, 2, 10);
+    plan.start_over = PICK(0, 0, 0, 5);
     plan.stall = PICK(0, 0, 5, 30);
     plan.irq_stall = PICK(0, 0, 10);
     plan.unplug = PICK(0, 0, 0, 3);
@@ -828,10 +864,10 @@ static void report(void) {
                  total.clean_runs, total.broken);
     (void)printf("  %lu sends: %lu CL_OK, %lu failed. %lu messages delivered\n", total.sends,
                  total.ok, total.failed, total.delivered);
-    (void)printf("  faults: %lu frame errors, %lu bus-offs, %lu flushes, %lu restarts, %lu cable "
-                 "pulls, %lu stalls\n",
-                 total.errors, total.bus_offs, total.flushes, total.restarts, total.unplugs,
-                 total.stalls);
+    (void)printf("  faults: %lu frame errors, %lu bus-offs, %lu flushes, %lu driver restarts\n",
+                 total.errors, total.bus_offs, total.flushes, total.restarts);
+    (void)printf("          %lu ISO-TP restarts, %lu cable pulls, %lu stalls\n", total.start_overs,
+                 total.unplugs, total.stalls);
     (void)printf("  %lu clock wraps, %lu ms with both sides sending\n", total.wraps, total.both);
     (void)printf("  CL_OK, all frames acknowledged, but the program did not get the message:\n");
     for (unsigned w = 0; w < WHY_COUNT; w++) {
@@ -847,7 +883,7 @@ static bool everything_happened(void) {
     bool all = total.clean_runs > 0U && total.ok > 0U && total.failed > 0U;
     all = all && total.wraps > 0U && total.both > 0U && total.errors > 0U && total.bus_offs > 0U;
     all = all && total.flushes > 0U && total.restarts > 0U && total.unplugs > 0U;
-    all = all && total.stalls > 0U;
+    all = all && total.stalls > 0U && total.start_overs > 0U;
     for (unsigned w = 0; w < WHY_COUNT; w++) {
         all = all && total.missing[w] > 0U;
     }

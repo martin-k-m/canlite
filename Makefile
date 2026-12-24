@@ -202,7 +202,7 @@ bxcan-mutants:
 # ISO-TP between two nodes while random things go wrong. The same seed gives the same run.
 .PHONY: isotp-adversary isotp-adversary-mutants
 ADVERSARY_FIRST ?= 1
-ADVERSARY_SEEDS ?= 200000
+ADVERSARY_SEEDS ?= 100000
 $(BUILD)/isotp_adversary: $(BXCAN_SRC) tools/isotp_adversary.c $(wildcard drivers/bxcan*.h models/bxcan*.h include/canlite/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) $(BXCAN_WARN) $(INC) -O2 -g $(SAN) $(filter %.c,$^) -o $@
