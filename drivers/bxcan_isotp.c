@@ -72,11 +72,11 @@ static bool is_bus_off(const bxcan_t *can) {
 
 /* The only place where a send succeeds. A frame leaves the driver in two ways: acknowledged, or
  * thrown away. The transmit interrupt may take frames out at any moment, but it throws away only
- * what drop_all marked, and drop_all runs in the main loop, like this code, and counts first. So
- * "no drop since the start, and nothing left" means that all were acknowledged. */
+ * what drop_all marked, and drop_all runs in the main loop, like this code, and counts first.
+ * check_send has just ended every send with a drop, and none can come before this runs. So
+ * "nothing left" means that all were acknowledged. */
 static void finish_if_sent(bxcan_isotp_t *l) {
-    if (isotp_tx_state(l->tp) == ISOTP_TX_WAIT_SENT && l->drops == l->can->tx_drops &&
-        !message_waits(l) && !in_driver(l)) {
+    if (isotp_tx_state(l->tp) == ISOTP_TX_WAIT_SENT && !message_waits(l) && !in_driver(l)) {
         isotp_tx_sent(l->tp);
     }
 }
