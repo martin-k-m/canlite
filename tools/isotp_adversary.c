@@ -40,6 +40,7 @@
 #define GUARD_BYTE 0xA5U
 #define REPORTS_PER_RULE 5U
 #define MAX_RULES 20U
+#define TRACE 60U
 
 /* Why a message can be missing although its sender said CL_OK. */
 typedef enum {
@@ -111,6 +112,14 @@ typedef struct {
     unsigned send;
 } plan_t;
 
+/* The last things that happened, printed when a rule is broken for the first time. */
+typedef struct {
+    uint32_t ms;
+    unsigned node;
+    const char *what;
+    unsigned long value;
+} event_t;
+
 typedef struct {
     unsigned long runs, clean_runs, sends, ok, failed, delivered, missing[WHY_COUNT];
     unsigned long bus_offs, flushes, restarts, unplugs, stalls, wraps, both, errors;
@@ -127,6 +136,8 @@ static bool in_irq;
 static const char *rules[MAX_RULES]; /* the rules broken so far */
 static unsigned long times[MAX_RULES];
 static bool run_broken;
+static event_t trace[TRACE];
+static unsigned long traced;
 static unsigned unplugged; /* ms until the cable is back */
 static int wire_owner;     /* node whose frame is on the wire, or -1 */
 static int wire_box;
@@ -161,6 +172,32 @@ static side_t *peer_of(const side_t *s) {
     return &side[1U - number_of(s)];
 }
 
+static void note(const side_t *s, const char *what, unsigned long value) {
+    const event_t e = {.ms = clock_ms, .node = number_of(s), .what = what, .value = value};
+    trace[traced % TRACE] = e;
+    traced++;
+}
+
+static void note_frame(const side_t *s, const char *what, const can_frame_t *f) {
+    if (f->id == s->tp.cfg.tx_id) {
+        note(s, what, ((unsigned long)f->data[0] << 8U) | f->data[1]);
+    }
+}
+
+static void print_trace(void) {
+    for (unsigned long i = (traced > TRACE) ? traced - TRACE : 0U; i < traced; i++) {
+        const event_t *e = &trace[i % TRACE];
+        (void)printf("    %10lu node %u %s %lu (0x%04lx)\n", (unsigned long)e->ms, e->node, e->what,
+                     e->value, e->value);
+    }
+    for (unsigned n = 0; n < NODES; n++) {
+        (void)printf("    node %u: block size %u, STmin %u, ring %u, queue %u, buffer %u\n", n,
+                     (unsigned)side[n].tp.cfg.block_size, (unsigned)side[n].tp.cfg.stmin,
+                     (unsigned)side[n].cfg.rx_cap, (unsigned)side[n].cfg.tx_cap,
+                     (unsigned)side[n].rx_cap);
+    }
+}
+
 /* Only the first broken rule of a run is reported. The run then stops. */
 static void broken(const char *rule, const side_t *s) {
     if (run_broken) {
@@ -178,6 +215,9 @@ static void broken(const char *rule, const side_t *s) {
         (void)printf("FAIL %s: seed %lu, node %u, message %u, last result %s\n", rule,
                      (unsigned long)seed, number_of(s), s->started,
                      cl_status_str(isotp_tx_result(&s->tp)));
+    }
+    if (times[i] == 1U) {
+        print_trace();
     }
 }
 
@@ -238,8 +278,8 @@ static void frame_acknowledged(side_t *s, const can_frame_t *f) {
         return;
     }
     const unsigned number = s->started - 1U;
-    uint8_t want[8];
     if (s->acked < frames_needed(s->msg[number].len)) {
+        uint8_t want[8];
         frame_of(s, number, s->acked, want);
         if (f->len == 8U && memcmp(want, f->data, 8) == 0) {
             s->acked++;
@@ -253,7 +293,10 @@ static void frame_acknowledged(side_t *s, const can_frame_t *f) {
 }
 
 static void arrives(side_t *to, const can_frame_t *f) {
-    to->why[WHY_LOST] += (to->hw.fifo_n == 3U) ? 1U : 0U;
+    if (to->hw.fifo_n == 3U) {
+        to->why[WHY_LOST]++;
+        note(to, "FIFO overrun", to->why[WHY_LOST]);
+    }
     (void)bxcan_model_rx(&to->hw, f);
 }
 
@@ -295,15 +338,18 @@ static void wire_end(void) {
     if (chance(plan.bus_off) && bxcan_model_on_bus(&s->hw)) {
         bxcan_model_tx_end(&s->hw, wire_box, false);
         bxcan_model_set_counters(&s->hw, 256, 0);
+        note(s, "bus-off", 0);
         total.bus_offs++;
         s->why[WHY_ABSENT]++;
     } else if (chance(plan.error)) {
         /* A bit error or a lost acknowledge: every node drops the frame, the sender repeats. */
         total.errors++;
+        note_frame(s, "frame error", &f);
         bxcan_model_tx_end(&s->hw, wire_box, false);
         count_error(s);
     } else if (heard && chance(plan.repeat)) {
         /* An error in the very last bit: the receiver has the frame, the sender repeats it. */
+        note_frame(s, "frame arrives, will be repeated", &f);
         arrives(to, &f);
         to->why[WHY_REPEATED]++;
         if (f.id == s->tp.cfg.tx_id && (f.data[0] >> 4U) == 0U) {
@@ -312,6 +358,7 @@ static void wire_end(void) {
         bxcan_model_tx_end(&s->hw, wire_box, false);
         count_error(s);
     } else if (heard || (plan.witness && unplugged == 0U)) {
+        note_frame(s, heard ? "frame" : "frame, not heard", &f);
         if (heard) {
             arrives(to, &f);
         } else {
@@ -381,6 +428,7 @@ static void on_access(void *ctx, bool irq_ok) {
 
 static void restart(side_t *s) {
     total.restarts++;
+    note(s, "restarts", 0);
     s->why[WHY_RESTART]++;
     s->old_ring_full += bxcan_get_stats(&s->can).rx_ring_full;
     (void)bxcan_init(&s->can, &s->cfg); /* if it fails, main_loop tries again */
@@ -412,6 +460,7 @@ static void start_send(side_t *s, size_t len) {
         broken("send_refused", s);
         return;
     }
+    note(s, "starts a send, bytes", (unsigned long)len);
     s->started++;
     s->acked = 0;
     s->running = true;
@@ -435,6 +484,7 @@ static void check_sender(side_t *s) {
     message_t *m = &s->msg[s->started - 1U];
     const cl_status_t result = isotp_tx_result(&s->tp);
     m->ok = result == CL_OK;
+    note(s, cl_status_str(result), 0);
     total.ok += m->ok ? 1U : 0U;
     total.failed += m->ok ? 0U : 1U;
     if (m->ok && s->acked != frames_needed(m->len)) {
@@ -461,6 +511,7 @@ static void check_delivery(side_t *s) {
     }
     side_t *from = peer_of(s);
     const unsigned number = got[0];
+    note(s, "takes message", number);
     bool good = number < from->started && len == from->msg[number].len;
     for (size_t i = 0; good && i < len; i++) {
         good = got[i] == payload(from, number, i);
@@ -539,6 +590,9 @@ static void poll_isotp(side_t *s) {
     (void)bxcan_isotp_poll(&s->link, clock_ms);
     check_go_on(s, seq);
     const cl_status_t e = isotp_rx_error(&s->tp);
+    if (e != CL_OK) {
+        note(s, "receive error", (unsigned long)(-(int)e));
+    }
     s->why[WHY_GAVE_UP] += (e == CL_ERR_TIMEOUT) ? 1U : 0U;
     const uint32_t gaps = reason_count(s, WHY_LOST) + s->why[WHY_RESTART] + s->why[WHY_ABSENT] +
                           s->why[WHY_REPEATED];
@@ -569,6 +623,7 @@ static void main_loop(side_t *s, bool may_send) {
     }
     if (chance(plan.flush)) {
         total.flushes++;
+        note(s, "flushes", 0);
         bxcan_tx_flush(&s->can);
     }
     if (chance(plan.other_frames)) {
@@ -707,6 +762,7 @@ static void one_run(void) {
     rng = seed * 2654435761U;
     rng = (rng == 0U) ? 1U : rng;
     run_broken = false;
+    traced = 0;
     in_irq = false;
     unplugged = 0;
     wire_owner = -1;
