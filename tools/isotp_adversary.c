@@ -3,7 +3,9 @@
  * Two nodes on the fake controller (models/bxcan_model.c) send each other messages, both at
  * once, while random things go wrong. Each seed is one run and always gives the same run:
  *
- *   isotp_adversary <first seed> <number of seeds>
+ *   isotp_adversary <first seed> <number of seeds> [stop]
+ *
+ * With "stop" it ends at the first broken rule (tools/bxcan_mutants.py --adversary).
  *
  * The wire moves and interrupts run after any register access of the driver. This program looks
  * at the frames on the wire by itself and cuts the messages into frames with its own code.
@@ -848,18 +850,19 @@ static bool everything_happened(void) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) {
-        (void)fprintf(stderr, "usage: isotp_adversary <first seed> <number of seeds>\n");
+    const bool stop = argc == 4 && strcmp(argv[3], "stop") == 0;
+    if (argc != 3 && !stop) {
+        (void)fprintf(stderr, "usage: isotp_adversary <first seed> <number of seeds> [stop]\n");
         return 2;
     }
     const uint32_t first = (uint32_t)strtoul(argv[1], NULL, 10);
     const uint32_t count = (uint32_t)strtoul(argv[2], NULL, 10);
-    for (uint32_t i = 0; i < count; i++) {
+    for (uint32_t i = 0; i < count && !(stop && total.broken > 0U); i++) {
         seed = first + i;
         one_run();
     }
     report();
-    if (count >= 1000U && total.broken == 0U && !everything_happened()) {
+    if (!stop && count >= 1000U && total.broken == 0U && !everything_happened()) {
         (void)printf("FAIL some_fault_never_happened\n");
         return 1;
     }

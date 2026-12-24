@@ -3,7 +3,8 @@
 The bugs were chosen by hand, so "all caught" says the tests see these mistakes and no more.
 A bug that hangs the tests counts as caught (time limit). A bug that does not compile is an error.
 
-  python3 tools/bxcan_mutants.py [name ...]
+  python3 tools/bxcan_mutants.py [name ...]              against tests/test_bxcan.c
+  python3 tools/bxcan_mutants.py --adversary [name ...]  against tools/isotp_adversary.c
 """
 
 import os
@@ -15,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+I = "src/isotp.c"
 D, R, L, P = "drivers/bxcan.c", "drivers/bxcan_ring.h", "drivers/bxcan_isotp.c", "drivers/bxcan_regs.h"
 
 # name, file, text (exactly once), replacement
@@ -87,19 +89,60 @@ MUTANTS = [
     ("restart-forgets-the-count", D, "can->tx_drops = ++drop_serial; /*", "can->tx_drops = 1U; /*"),
     ("isotp-dropped-frame-counts-as-sent", L, "                fail_send(l, st);\n", "                (void)0;\n"),
     ("isotp-frame-lost-when-full", L, "        if (st == CL_ERR_BUSY) {", "        if (st == CL_ERR_BUSY && 0) {"),
+    ("gap-ignored", L, "if (l->can->rx_after_gap) {", "if (0) {"),
+    ("gap-of-a-full-fifo-not-marked", D, "            mark_gap(can, false); /*", "            /*"),
+    ("gap-of-a-full-ring-not-marked", D, "            can->rx_gap = 1; /*", "            /*"),
+    ("gap-of-a-restart-not-marked", D, "    mark_gap(can, true);\n", ""),
+    ("gap-of-a-bus-off-not-marked", D, "            mark_gap(can, true); /*", "            /*"),
+    ("gap-marked-in-front-only", D, "(uint8_t)(held + (open ? 1U : 0U))", "(uint8_t)1U"),
+    ("isotp-waiting-go-on-kept", L, "    l->has_waiting = l->has_waiting && !stale_go_on(l, now_ms);\n", ""),
+    ("isotp-late-go-on-kept", L, "(int32_t)(now_ms - l->tp->rx_deadline_ms) > 0)", "0)"),
+]
+
+# Bugs that isotp_adversary has to find: these of the list above, and some in src/isotp.c.
+ADVERSARY = [
+    "tx-aborted-frame-lost", "tx-aborted-frame-to-the-back", "tx-abort-ignores-txok", "tx-same-id-in-two-mailboxes",
+    "tx-send-without-critical-section", "bus-off-keeps-old-frames", "restart-keeps-old-frames",
+    "recovery-stays-in-init", "ring-one-too-many", "rx-does-not-wait-for-release",
+    "isotp-ok-when-only-queued", "isotp-misses-a-short-bus-off", "isotp-frame-without-room-looks-sent",
+    "isotp-new-send-blamed-for-old-drop", "isotp-old-frame-goes-out-later", "isotp-waits-for-ever",
+    "isotp-frame-lost-when-full", "flush-not-counted", "restart-not-counted",
+    "gap-ignored", "gap-of-a-full-fifo-not-marked", "gap-of-a-full-ring-not-marked", "gap-of-a-restart-not-marked",
+    "gap-of-a-bus-off-not-marked", "gap-marked-in-front-only", "isotp-waiting-go-on-kept", "isotp-late-go-on-kept",
+]
+ISOTP_MUTANTS = [
+    ("too-long-message-keeps-the-old-reception", I, "            rx_abort(it, CL_ERR_OVERFLOW);\n        }\n        it->fc", "        }\n        it->fc"),
+    ("go-on-for-a-dead-reception", I, "if (it->fc_status == FC_CTS && it->rx_state", "if (0 && it->rx_state"),
+    ("sequence-number-not-checked", I, "if ((f->data[0] & 0x0FU) != it->rx_sn) {", "if (0) {"),
+    ("clock-wrap-breaks-the-timeouts", I, "return (int32_t)(now - deadline) > 0;", "return now > deadline;"),
+    ("reception-never-times-out", I, "if (it->rx_state == ISOTP_RX_WAIT_CF && time_after(", "if (0 && time_after("),
+    ("no-flow-control-never-times-out", I, "if (it->tx_state == ISOTP_TX_WAIT_FC && time_after(", "if (0 && time_after("),
+    ("untaken-message-overwritten", I, "    if (it->rx_state == ISOTP_RX_READY) {\n        it->rx_dropped++; /*", "    if (0) {\n        it->rx_dropped++; /*"),
+    ("message-ends-one-frame-early", I, "if (it->rx_pos >= it->rx_len) {", "if (it->rx_pos + 7U >= it->rx_len) {"),
+    ("overflow-answer-ignored", I, "        tx_abort(it, CL_ERR_OVERFLOW);\n", "        it->tx_state = ISOTP_TX_SEND_CF;\n"),
 ]
 
 
 def main():
     wanted = sys.argv[1:]
-    todo = [m for m in MUTANTS if not wanted or m[0] in wanted]
+    adversary = "--adversary" in wanted
+    wanted = [w for w in wanted if w != "--adversary"]
+    if adversary:
+        todo = [m for m in MUTANTS if m[0] in ADVERSARY] + ISOTP_MUTANTS
+        if len(todo) != len(ADVERSARY) + len(ISOTP_MUTANTS):
+            raise SystemExit("a name in ADVERSARY is not in MUTANTS")
+        target = ["isotp-adversary", "ADVERSARY_SEEDS=20000", "ADVERSARY_STOP=stop"]
+    else:
+        todo = MUTANTS
+        target = ["bxcan-test"]
+    todo = [m for m in todo if not wanted or m[0] in wanted]
     missed = []
     with tempfile.TemporaryDirectory() as tmp:
         tree = Path(tmp) / "tree"
         shutil.copytree(ROOT, tree, ignore=shutil.ignore_patterns(".git", "third_party", "build"))
         env = dict(os.environ, MAKEFLAGS="")
         # Only warnings that a planted bug causes (an unused variable) are allowed.
-        cmd = ["make", "-s", "bxcan-test", "BXCAN_WARN=-std=c11"]
+        cmd = ["make", "-s", *target, "BXCAN_WARN=-std=c11"]
         first = subprocess.run(cmd, cwd=tree, env=env, capture_output=True, text=True, timeout=300)
         if first.returncode != 0:
             raise SystemExit("the tests fail without a planted bug:\n" + first.stdout[-2000:] + first.stderr[-2000:])
@@ -110,7 +153,7 @@ def main():
                 raise SystemExit(f"{name}: text found {good.count(a)} times in {file}")
             path.write_text(good.replace(a, b))
             try:
-                p = subprocess.run(cmd, cwd=tree, env=env, capture_output=True, text=True, timeout=60)
+                p = subprocess.run(cmd, cwd=tree, env=env, capture_output=True, text=True, timeout=300 if adversary else 60)
                 out = p.stdout + p.stderr
                 failed = re.findall(r"^FAIL (\w+)", p.stdout, re.M)
                 if p.returncode != 0 and not failed and "Sanitizer" not in out and "runtime error" not in out:
@@ -122,7 +165,7 @@ def main():
             print(f"{'caught' if how else 'MISSED':7} {name}: {how}", flush=True)
             if not how:
                 missed.append(name)
-    print(f"\nbxcan-mutants: {len(todo) - len(missed)} of {len(todo)} planted bugs caught")
+    print(f"\n{target[0]}, planted bugs: {len(todo) - len(missed)} of {len(todo)} planted bugs caught")
     return 1 if missed else 0
 
 

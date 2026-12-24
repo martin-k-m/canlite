@@ -200,14 +200,17 @@ bxcan-test: $(BUILD)/bxcan_tests
 bxcan-mutants:
 	python3 tools/bxcan_mutants.py
 # ISO-TP between two nodes while random things go wrong. The same seed gives the same run.
-.PHONY: isotp-adversary
+.PHONY: isotp-adversary isotp-adversary-mutants
 ADVERSARY_FIRST ?= 1
-ADVERSARY_SEEDS ?= 20000
+ADVERSARY_SEEDS ?= 200000
 $(BUILD)/isotp_adversary: $(BXCAN_SRC) tools/isotp_adversary.c $(wildcard drivers/bxcan*.h models/bxcan*.h include/canlite/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) $(BXCAN_WARN) $(INC) -O2 -g $(SAN) $(filter %.c,$^) -o $@
 isotp-adversary: $(BUILD)/isotp_adversary
-	$(BUILD)/isotp_adversary $(ADVERSARY_FIRST) $(ADVERSARY_SEEDS)
+	$(BUILD)/isotp_adversary $(ADVERSARY_FIRST) $(ADVERSARY_SEEDS) $(ADVERSARY_STOP)
+# The same with planted bugs. Each one must break a rule.
+isotp-adversary-mutants:
+	python3 tools/bxcan_mutants.py --adversary
 # The receive ring with a real second thread, under ThreadSanitizer.
 bxcan-ring:
 	@mkdir -p $(BUILD)

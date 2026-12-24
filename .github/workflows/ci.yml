@@ -101,3 +101,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Random faults, checked against the frames on the wire
         run: make isotp-adversary
+      - name: The same with planted bugs
+        run: make isotp-adversary-mutants
