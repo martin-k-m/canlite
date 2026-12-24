@@ -103,6 +103,11 @@ cl_status_t isotp_on_frame(isotp_t *it, const can_frame_t *f, uint32_t now_ms);
  * yet. Also runs the timeouts, so call it regularly. */
 cl_status_t isotp_poll(isotp_t *it, uint32_t now_ms, can_frame_t *out);
 
+/* For the layer below: will the next isotp_poll at this time hand out a flow control? First ends a
+ * reception whose time is up and throws away a "go on" that nobody needs any more, as isotp_poll
+ * does. */
+bool isotp_fc_due(isotp_t *it, uint32_t now_ms);
+
 isotp_tx_state_t isotp_tx_state(const isotp_t *it);
 /* Outcome of the last send: CL_AGAIN while it runs, then CL_OK, CL_ERR_TIMEOUT,
  * CL_ERR_OVERFLOW, CL_ERR_BUSY (too many WAITs), CL_ERR_FORM, or what isotp_tx_fail was given.

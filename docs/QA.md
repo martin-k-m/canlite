@@ -4,7 +4,7 @@ What was run, where, and what came out. Every number here was read off a real ru
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 180 tests, 624,942 checks, 0 failures (CI, 24 Dec) |
+| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 181 tests, 625,016 checks, 0 failures (CI, 24 Dec) |
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
 | No heap in the library | `make nomalloc` | 17 objects (CI, 23 Dec), no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
@@ -154,3 +154,15 @@ The manual check and the ISO-TP attack were written side by side. This is both t
 - `make bxcan-size`: 6,816 bytes of flash and 456 bytes of structs in RAM for the driver and ISO-TP.
 - The sections above give the numbers of each change alone.
 
+## 24 December 2026: a pause that could be skipped
+
+Found by a code review of this branch, not by the random test. CI only. Nothing was run on a board.
+
+- **The bug:** the receiver asks for a pause between frames (STmin). While a flow control was waiting, the driver layer did not look at the pause, because a flow control goes first. If its reception then ended, the flow control was thrown away and the next data frame went out in its place, with no pause.
+- **Why 100,000 random runs missed it:** no rule looked at the pause. Now one does (`pause_too_short`). With this rule and without the fix, 1,153 of 100,000 runs broke it.
+- The written test and the rule went in first and failed in CI (6dbf75a), then the fix (5c77adf). The flow control is now thrown away before the pause is checked.
+- `make isotp-adversary` with the fix: 100,000 seeds, no rule broken, 10,677,005 pauses measured. 9,131,877 sends: 3,360,980 ended with `CL_OK`, 5,770,897 with an error. In 430,320 of the `CL_OK` sends the other program did not get the message, each time for one of the seven known reasons.
+- `make isotp-adversary-mutants`: 36 of 36 planted bugs caught, three of them about the pause.
+- `make test`: 180 tests, 625,005 checks, 0 failures. `make bxcan-test bxcan-mutants`: 62 tests, 581,881 checks, 0 failures; 72 of 72 planted bugs caught.
+- `make bxcan-size`: 6,860 bytes of flash for the driver and ISO-TP, 52 more than before.
+- The numbers above are for the ISO-TP branch alone. Together with the manual check: `make test` 181 tests, 625,016 checks, 0 failures. `make bxcan-test bxcan-mutants` 63 tests, 581,892 checks, 0 failures; 73 of 73 caught. `make isotp-adversary` 100,000 seeds, no rule broken, 10,683,120 pauses measured, 9,094,839 sends, 3,371,303 of them `CL_OK`. `make bxcan-size` 6,868 bytes.

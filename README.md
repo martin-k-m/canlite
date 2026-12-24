@@ -8,8 +8,8 @@ CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN
 |---|---|
 | Firmware update core: 49,852 simulated power cuts (single and in pairs), 0 bricked | `make boot-check` |
 | CAN response time bounds: 5,000 random sets, 42,213 messages, no simulated response above its bound | `make rta RTA_SETS=5000` |
-| STM32F4 CAN driver: 62 host tests against a fake controller, 72 of 72 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
-| ISO-TP between two nodes on the fake controller under random faults: 100,000 seeded runs, 3 bugs found and fixed | `make isotp-adversary` |
+| STM32F4 CAN driver: 63 host tests against a fake controller, 73 of 73 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
+| ISO-TP between two nodes on the fake controller under random faults: 100,000 seeded runs, 4 bugs found and fixed | `make isotp-adversary` |
 | Two emulated STM32F4 boards talk ISO-TP in Renode (1,706 frames), 5 of 5 planted bugs caught | `tools/fetch-renode.sh && make bxcan-renode` |
 
 One bug the tests found: after bus-off, an ISO-TP send could end as success although frames were dropped. The [failing tests](tests/test_bxcan.c) went in first, then the fix. On this driver, the final result `CL_OK` now means that every frame was acknowledged by at least one other node. It does not mean that the receiving program got the message. [How it works](docs/BXCAN.md#when-is-an-iso-tp-send-done).
@@ -68,9 +68,9 @@ The software takes no time.
 arm-none-eabi-gcc (15:13.2.rel1-2) 13.2.1 20231009
    text    data     bss     dec     hex filename
    3972       0       4    3976     f88 parts/bxcan.o
-   1036       0       0    1036     40c parts/bxcan_isotp.o
-   1808       0       0    1808     710 parts/isotp.o
-  10800       0    9656   20456    4fe8 tester.elf
+   1040       0       0    1040     410 parts/bxcan_isotp.o
+   1856       0       0    1856     740 parts/isotp.o
+  10852       0    9656   20508    501c tester.elf
 ```
 
 In part 2, a failed frame costs its own length and 17 bits of error frame. That is a simple model. Node B reports a timeout about 100 ms later, because that is its ISO-TP time limit.
@@ -307,7 +307,7 @@ The unit test counts are from a CI run on 24 Dec 2026 (GitHub Actions, ubuntu-la
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 180 tests, 624,942 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 181 tests, 625,016 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
