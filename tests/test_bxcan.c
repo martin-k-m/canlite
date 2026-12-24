@@ -1762,6 +1762,24 @@ static void test_isotp_late_go_on_is_dropped(void) {
     CHECK(!bxcan_tx_has(&nb.can, 0x7E8, 0));
 }
 
+/* An answer "no room" that could not get out for too long. The other side has given up, and might
+ * take it as the answer to its next message. */
+static void test_isotp_late_overflow_answer_is_dropped(void) {
+    both_endpoints();
+    for (uint32_t i = 0; i < TX_CAP; i++) {
+        CHECK(send_id(&nb, 0x100U + i, 0) == CL_OK);
+    }
+    feed_nb(0x03, 0xAA, 0xAA); /* a message that nobody takes */
+    feed_nb(0x10, 100, 0xBB);
+    (void)serve(&nb);
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    REQUIRE(eb.link.has_waiting && eb.link.waiting.data[0] == 0x32U);
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    clock_ms += eb.tp.cfg.timeout_ms + 1U;
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    CHECK(!eb.link.has_waiting);
+}
+
 /* The receiver has 118 of 125 bytes. The sender gives up and starts another message, whose first
  * frame the receiver loses. The next frame has the sequence number that was due. ISO-TP cannot
  * tell, but the driver knows that something is missing. */
@@ -2112,6 +2130,7 @@ void run_bxcan_tests(void) {
     RUN(test_isotp_empty_flush_is_harmless);
     RUN(test_isotp_waiting_go_on_is_dropped);
     RUN(test_isotp_late_go_on_is_dropped);
+    RUN(test_isotp_late_overflow_answer_is_dropped);
     RUN(test_isotp_lost_frame_ends_the_reception);
     RUN(test_isotp_lost_frame_behind_unread_ones);
     RUN(test_isotp_ok_only_if_all_frames_got_through);
