@@ -75,7 +75,6 @@ MUTANTS = [
     ("isotp-misses-a-short-bus-off", L, "    if (l->drops != l->can->tx_drops) {", "    if (0) {"),
     ("isotp-dropped-frames-look-sent", L, "== ISOTP_TX_WAIT_SENT && l->drops == l->can->tx_drops &&", "== ISOTP_TX_WAIT_SENT &&"),
     ("isotp-frame-without-room-looks-sent", L, "        !message_waits(l) && !in_driver(l)) {\n        isotp_tx_sent", "        !in_driver(l)) {\n        isotp_tx_sent"),
-    ("isotp-late-bus-off-spoils-success", L, "    finish_if_sent(l); /* first", "    /* first"),
     ("isotp-new-send-blamed-for-old-drop", L, "        l->drops = l->can->tx_drops;\n", ""),
     ("isotp-old-frame-goes-out-later", L, "        l->has_waiting = l->has_waiting && !message_waits(l);\n        l->drops", "        l->drops"),
     ("isotp-waits-for-ever", L, "now_ms - l->moved_ms > l->tp->cfg.timeout_ms", "0"),

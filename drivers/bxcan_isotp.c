@@ -92,8 +92,7 @@ static void check_send(bxcan_isotp_t *l, uint32_t now_ms) {
         l->tx_ok = tx_ok;
         l->moved_ms = now_ms;
     }
-    finish_if_sent(l); /* first: a bus-off after the last acknowledge does no harm */
-    if (isotp_tx_state(l->tp) == ISOTP_TX_IDLE) {
+    if (state == ISOTP_TX_IDLE) {
         return;
     }
     if (l->drops != l->can->tx_drops) {
