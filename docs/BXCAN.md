@@ -192,7 +192,7 @@ No. Nobody acknowledges, so its counter climbs by 8 per try. But an error-passiv
 - ISO-TP pauses (STmin) are kept from the end of one frame to the start of the next, and come out about one to two ticks too long. The wait for a flow control still starts when the frame before it is queued, not when it is sent.
 - If nobody acknowledges, an ISO-TP send ends with `CL_ERR_TIMEOUT`, but its frames stay in the driver. The application must call `bxcan_tx_flush`, or they go out later. The limit starts again whenever this node sends any frame, so a node that is busy with more urgent frames of its own can hold an ISO-TP send back without a limit.
 - An overrun is counted once per event. Each event is at least one lost frame.
-- `CL_OK` from ISO-TP means acknowledged on the bus. Any node can give that acknowledge, also one that the message is not for.
+- `CL_OK` from ISO-TP means acknowledged on the bus. Any node can give that acknowledge, also one that the message is not for. In loopback mode the controller does not wait for an acknowledge at all, so there `CL_OK` only means sent.
 - One message at a time: the next `isotp_send` is refused with `CL_ERR_BUSY` until the last frame was acknowledged.
 - The queue is searched with interrupts off. It holds 32 frames at most. How long that takes on a chip was not measured.
 - Filters stop reception on CAN1 and CAN2 for a moment while they are written. Start CAN1 before CAN2. CAN2 was tested on the host only.
