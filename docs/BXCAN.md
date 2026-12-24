@@ -89,11 +89,11 @@ From `make bxcan-size` in CI: arm-none-eabi-gcc 13.2.1, `-O2`, Cortex-M4 without
 | Part | Flash (bytes) | Its struct in RAM (bytes) |
 |---|---|---|
 | Driver, `bxcan.o` | 3,964 | 248 |
-| ISO-TP on the driver, `bxcan_isotp.o` | 1,036 | 112 |
-| ISO-TP, `isotp.o` | 1,808 | 96 |
-| Sum | 6,808 | 456 |
+| ISO-TP on the driver, `bxcan_isotp.o` | 1,040 | 112 |
+| ISO-TP, `isotp.o` | 1,856 | 96 |
+| Sum | 6,860 | 456 |
 
-The driver also has 4 bytes of static RAM, a counter. The other two objects have none. You pass in the buffers. The test firmware uses 512 bytes for 32 received frames, 384 for 16 frames to send and 4,095 for one ISO-TP message. The whole tester program is 10,792 bytes of flash and 9,656 bytes of static RAM.
+The driver also has 4 bytes of static RAM, a counter. The other two objects have none. You pass in the buffers. The test firmware uses 512 bytes for 32 received frames, 384 for 16 frames to send and 4,095 for one ISO-TP message. The whole tester program is 10,844 bytes of flash and 9,656 bytes of static RAM.
 
 Stack frames of single functions (`-fstack-usage`), in bytes: `bxcan_init` 168, `bxcan_isotp_poll` 160, `tx_pump` 96, `bxcan_irq_rx0` 64, `bxcan_irq_tx` 40, `isotp_poll` 32, `bxcan_send` 32, `bxcan_poll` 24, `bxcan_irq_sce` 12. A frame does not include the functions it calls. The deepest call chain was not worked out, and the most stack used at run time was not measured.
 
@@ -109,10 +109,10 @@ Before this goes on a board, compare `bxcan_regs.h` with RM0090, chapter "Contro
 
 | Check | Command | Result on 23 Dec 2026 |
 |---|---|---|
-| Host tests with ASan and UBSan | `make bxcan-test` | 61 tests, 581,807 checks, 0 failures |
-| Planted bugs | `make bxcan-mutants` | 71 of 71 caught |
+| Host tests with ASan and UBSan | `make bxcan-test` | 62 tests, 581,881 checks, 0 failures |
+| Planted bugs | `make bxcan-mutants` | 72 of 72 caught |
 | Two nodes under random faults | `make isotp-adversary` | 100,000 runs, no rule broken |
-| Planted bugs in that | `make isotp-adversary-mutants` | 33 of 33 caught. 3 more were not found by it, only by the host tests |
+| Planted bugs in that | `make isotp-adversary-mutants` | 36 of 36 caught. 3 more were not found by it, only by the host tests |
 | Ring buffer with two real threads, ThreadSanitizer | `make bxcan-ring` | 300,000 messages, no race. With the ordering taken out, the race is reported |
 | Registers against ST's header | `make bxcan-regs-check` | 186 compared, 0 different |
 | Two boards in Renode 1.17.1 | `make bxcan-renode` (runs in CI) | 1,706 frames on the hub, every check passed |
@@ -201,7 +201,7 @@ No. Nobody acknowledges, so its counter climbs by 8 per try. But an error-passiv
 - No CAN-FD (bxCAN cannot do it). No sleep mode, no time stamps, no receive FIFO 1.
 - `bxcan_send` returning OK means "queued". Use `bxcan_tx_idle` to know that all frames were acknowledged.
 - The host tests reload a mailbox instantly. On a chip the interrupt needs time, and other frames can start meanwhile (question 4).
-- ISO-TP pauses (STmin) are kept from the end of one frame to the start of the next, and come out about one to two ticks too long. The wait for a flow control still starts when the frame before it is queued, not when it is sent.
+- ISO-TP pauses (STmin) are kept from the end of one frame to the start of the next, and come out about one to two ticks too long. `make isotp-adversary` measures them on the simulated wire. The wait for a flow control still starts when the frame before it is queued, not when it is sent.
 - If nobody acknowledges, an ISO-TP send ends with `CL_ERR_TIMEOUT`, but its frames stay in the driver. The application must call `bxcan_tx_flush`, or they go out later. The flush also throws away a flow control for the other node, so the other node's send can time out too. The limit starts again whenever this node sends any frame, so a node that is busy with more urgent frames of its own can hold an ISO-TP send back without a limit.
 - An overrun is counted once per event. Each event is at least one lost frame.
 - `CL_OK` from ISO-TP means acknowledged on the bus. Any node can give that acknowledge, also one that the message is not for. In loopback mode the controller does not wait for an acknowledge at all, so there `CL_OK` only means sent.
