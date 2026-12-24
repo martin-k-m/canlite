@@ -569,6 +569,36 @@ static void net_setup(net_t *n, uint8_t frame_len, uint32_t bitrate) {
     CHECK(isotp_init(&n->b, &cb, n->bbuf, sizeof(n->bbuf)) == CL_OK);
 }
 
+/* A layer below that reports back when the frames have really been sent. */
+static void test_confirmed_send(void) {
+    static uint8_t buf[64];
+    static const uint8_t msg[5] = {1, 2, 3, 4, 5};
+    isotp_t a;
+    const isotp_cfg_t c = cfg_for(0x7E0, 0x7E8, 8);
+    can_frame_t f;
+    for (int confirm = 0; confirm <= 1; confirm++) {
+        REQUIRE(isotp_init(&a, &c, buf, sizeof(buf)) == CL_OK);
+        CHECK(!a.tx_confirm);
+        a.tx_confirm = confirm == 1;
+        CHECK(isotp_send(&a, msg, sizeof(msg), 0) == CL_OK);
+        CHECK(isotp_tx_result(&a) == CL_AGAIN);
+        isotp_tx_sent(&a); /* too early: no effect */
+        CHECK(isotp_tx_state(&a) == ISOTP_TX_SEND_FIRST);
+        CHECK(isotp_poll(&a, 0, &f) == CL_OK);
+        if (confirm == 1) {
+            CHECK(isotp_tx_state(&a) == ISOTP_TX_WAIT_SENT);
+            CHECK(isotp_tx_result(&a) == CL_AGAIN);
+            CHECK(isotp_send(&a, msg, sizeof(msg), 0) == CL_ERR_BUSY);
+            CHECK(isotp_poll(&a, 100000, &f) == CL_AGAIN);
+            isotp_tx_sent(&a);
+        }
+        CHECK(isotp_tx_state(&a) == ISOTP_TX_IDLE && isotp_tx_result(&a) == CL_OK);
+        isotp_tx_fail(&a, CL_ERR_NO_ACK);
+        isotp_tx_sent(&a); /* too late: no effect */
+        CHECK(isotp_tx_result(&a) == CL_ERR_NO_ACK);
+    }
+}
+
 static void test_over_the_bus_with_noise(void) {
     static net_t n;
     static uint8_t msg[1500];
@@ -629,6 +659,7 @@ void run_isotp_tests(void) {
     RUN(test_receive_buffer_busy);
     RUN(test_argument_checks);
     RUN(test_random_frames_are_survivable);
+    RUN(test_confirmed_send);
     RUN(test_over_the_bus_with_noise);
     RUN(test_over_the_bus_with_bit_errors);
     RUN(test_fd_over_the_bus);

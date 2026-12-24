@@ -76,6 +76,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
       - name: Registers and addresses against ST's header (pinned)
         run: make bxcan-regs-check
+      - name: Flash, RAM and stack frames of the STM32F446 build
+        run: make bxcan-size
       - name: Driver tests, then the same with planted bugs
         run: make bxcan-test bxcan-mutants
       - name: Receive ring under ThreadSanitizer

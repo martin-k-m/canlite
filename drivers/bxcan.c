@@ -183,6 +183,10 @@ static bool cfg_ok(const bxcan_cfg_t *c) {
            timing_ok(&c->timing);
 }
 
+/* Gives every drop its own number, so that a restart cannot repeat an old one. Main loop only,
+ * shared by all controllers. */
+static uint32_t drop_serial;
+
 cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg) {
     if (can == NULL || cfg == NULL || !cfg_ok(cfg)) {
         return CL_ERR_ARG;
@@ -196,6 +200,8 @@ cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg) {
     const uint32_t irq = bxcan_irq_save();
     bxcan_wr(&r->IER, 0);
     memset(can, 0, sizeof(*can));
+    can->tx_drops = ++drop_serial; /* *can may be uninitialised, so do not count in it */
+    can->drop_why = CL_ERR_NO_ACK;
     can->cfg = c;
     can->rx.buf = c.rx_buf;
     can->rx.mask = (uint32_t)c.rx_cap - 1U;
@@ -452,8 +458,13 @@ bool bxcan_tx_idle(const bxcan_t *can) {
     return idle;
 }
 
-void bxcan_tx_flush(bxcan_t *can) {
+static void drop_all(bxcan_t *can, cl_status_t why) {
     const uint32_t irq = bxcan_irq_save();
+    /* A flush that finds nothing does no harm. Bus-off does: we may have missed an answer. */
+    if (why == CL_ERR_BUS_OFF || tx_pending(can) != 0U) {
+        can->tx_drops = ++drop_serial;
+        can->drop_why = why;
+    }
     for (; can->queued > 0U; can->queued--) {
         bump(can, BXCAN_N_DISCARDED);
     }
@@ -469,6 +480,10 @@ void bxcan_tx_flush(bxcan_t *can) {
         bxcan_wr(&can->cfg.regs->TSR, abort_bits);
     }
     bxcan_irq_restore(irq);
+}
+
+void bxcan_tx_flush(bxcan_t *can) {
+    drop_all(can, CL_ERR_NO_ACK);
 }
 
 /* --------------------------------------------------------------- receive */
@@ -593,7 +608,7 @@ cl_status_t bxcan_poll(bxcan_t *can) {
     case BXCAN_RUNNING:
         if ((esr & BXCAN_ESR_BOFF) != 0U) {
             /* Old frames must not go out seconds later, after the recovery. */
-            bxcan_tx_flush(can);
+            drop_all(can, CL_ERR_BUS_OFF);
             can->recover_asked = false;
             can->since_ms = now;
             can->state = BXCAN_BUS_OFF;

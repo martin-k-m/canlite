@@ -8,10 +8,10 @@ CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN
 |---|---|
 | Firmware update core: 49,852 simulated power cuts (single and in pairs), 0 bricked | `make boot-check` |
 | CAN response time bounds: 5,000 random sets, 42,213 messages, no simulated response above its bound | `make rta RTA_SETS=5000` |
-| STM32F4 CAN driver: 44 host tests against a fake controller, 50 of 50 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
+| STM32F4 CAN driver: 56 host tests against a fake controller, 63 of 63 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
 | Two emulated STM32F4 boards talk ISO-TP in Renode (1,706 frames), 5 of 5 planted bugs caught | `tools/fetch-renode.sh && make bxcan-renode` |
 
-One bug the tests found: after bus-off, an ISO-TP send could end as success although frames were dropped. The [failing test](tests/test_bxcan.c) went in first, then the fix. `CL_OK` still only means queued: a bus-off after the last frame is queued can drop frames, up to a whole short message with a 32-frame queue.
+One bug the tests found: after bus-off, an ISO-TP send could end as success although frames were dropped. The [failing tests](tests/test_bxcan.c) went in first, then the fix. On this driver, the final result `CL_OK` now means that every frame was acknowledged by at least one other node. It does not mean that the receiving program got the message. [How it works](docs/BXCAN.md#when-is-an-iso-tp-send-done).
 
 **Simulated:** the bus, the CAN controller, the flash chip and the boards. **Not done:** real hardware, real bus timing, interrupt latency, CAN-FD on the STM32 (the chip has none). See [docs/LIMITS.md](docs/LIMITS.md).
 
@@ -243,11 +243,11 @@ How it works, step by step: [EXPLAIN.md](EXPLAIN.md#a-firmware-update-that-survi
 
 ## How it is checked
 
-These ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppcheck 2.19, except the unit tests and the mutation check, which are from 23 Dec. The line coverage figure was measured before the bus-off recovery code and has not been measured again. Details and exact numbers in [docs/QA.md](docs/QA.md).
+The unit test counts are from a CI run on 23 Dec 2026 (GitHub Actions, ubuntu-latest). The mutation check ran on 23 Dec on a laptop (Ubuntu in WSL2). The other rows ran there on 21 Dec with gcc 15.2, clang 21.1 and cppcheck 2.19. The line coverage figure was measured before the bus-off recovery code and has not been measured again. Details and exact numbers in [docs/QA.md](docs/QA.md).
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 158 tests, 134,096 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 171 tests, 626,484 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |

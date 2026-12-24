@@ -115,6 +115,12 @@ cl_status_t isotp_send(isotp_t *it, const uint8_t *data, size_t len, uint32_t no
     return CL_OK;
 }
 
+void isotp_tx_sent(isotp_t *it) {
+    if (it != NULL && it->tx_state == ISOTP_TX_WAIT_SENT) {
+        it->tx_state = ISOTP_TX_IDLE;
+    }
+}
+
 void isotp_tx_fail(isotp_t *it, cl_status_t why) {
     if (it != NULL) {
         it->tx_state = ISOTP_TX_IDLE;
@@ -127,7 +133,7 @@ isotp_tx_state_t isotp_tx_state(const isotp_t *it) {
 }
 
 cl_status_t isotp_tx_result(const isotp_t *it) {
-    return it->tx_result;
+    return (it->tx_state == ISOTP_TX_IDLE) ? it->tx_result : CL_AGAIN;
 }
 
 isotp_rx_state_t isotp_rx_state(const isotp_t *it) {
@@ -333,6 +339,12 @@ cl_status_t isotp_on_frame(isotp_t *it, const can_frame_t *f, uint32_t now_ms) {
 
 /* --------------------------------------------------------------- sending */
 
+/* The last frame was handed out. */
+static void tx_all_out(isotp_t *it) {
+    it->tx_state = it->tx_confirm ? ISOTP_TX_WAIT_SENT : ISOTP_TX_IDLE;
+    it->tx_result = CL_OK;
+}
+
 static void build_first(isotp_t *it, can_frame_t *out, uint32_t now_ms) {
     const isotp_cfg_t *c = &it->cfg;
     start_frame(c, out);
@@ -349,8 +361,7 @@ static void build_first(isotp_t *it, can_frame_t *out, uint32_t now_ms) {
         memcpy(&out->data[used], it->tx_data, it->tx_len);
         finish_frame(c, out, used + it->tx_len);
         it->tx_pos = it->tx_len;
-        it->tx_state = ISOTP_TX_IDLE;
-        it->tx_result = CL_OK;
+        tx_all_out(it);
         return;
     }
     const size_t first = (size_t)c->frame_len - 2U;
@@ -375,8 +386,7 @@ static void build_consecutive(isotp_t *it, can_frame_t *out, uint32_t now_ms) {
     it->tx_pos += take;
     it->tx_sn = (uint8_t)((it->tx_sn + 1U) & 0x0FU);
     if (it->tx_pos >= it->tx_len) {
-        it->tx_state = ISOTP_TX_IDLE;
-        it->tx_result = CL_OK;
+        tx_all_out(it);
         return;
     }
     if (it->tx_bs != 0U) {
@@ -424,6 +434,7 @@ cl_status_t isotp_poll(isotp_t *it, uint32_t now_ms, can_frame_t *out) {
         return CL_OK;
     case ISOTP_TX_IDLE:
     case ISOTP_TX_WAIT_FC:
+    case ISOTP_TX_WAIT_SENT:
     default:
         return CL_AGAIN;
     }

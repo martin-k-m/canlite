@@ -68,7 +68,7 @@ sender                                   receiver
   |--- CF  ...                          |
 ```
 
-Flow control status values: `0x30` clear to send, `0x31` wait, `0x32` overflow (buffer too small, or busy). Sender states: `IDLE -> SEND_FIRST -> WAIT_FC -> SEND_CF -> (WAIT_FC | IDLE)`. Receiver states: `IDLE -> WAIT_CF -> READY`. Timeouts (default 1000 ms) leave `WAIT_FC` and `WAIT_CF` with `CL_ERR_TIMEOUT`.
+Flow control status values: `0x30` clear to send, `0x31` wait, `0x32` overflow (buffer too small, or busy). Sender states: `IDLE -> SEND_FIRST -> WAIT_FC -> SEND_CF -> (WAIT_FC | IDLE)`. On the bxCAN driver `WAIT_SENT` comes before the last `IDLE`: all frames are handed over, but not yet all acknowledged. Receiver states: `IDLE -> WAIT_CF -> READY`. Timeouts (default 1000 ms) leave `WAIT_FC` and `WAIT_CF` with `CL_ERR_TIMEOUT`.
 
 In FD frames a single frame longer than 7 bytes uses the escape form: byte 0 is `0x00`, byte 1 is the length. Frame lengths are always rounded up to a valid FD length and padded with the pad byte.
 
