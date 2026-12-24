@@ -191,7 +191,7 @@ boot-figure:
 BXCAN_WARN ?= $(WARN)
 BXCAN_SRC := drivers/bxcan.c drivers/bxcan_isotp.c models/bxcan_model.c src/isotp.c src/can.c src/status.c
 
-.PHONY: bxcan-test bxcan-mutants bxcan-ring bxcan-regs-check bxcan-fw bxcan-renode
+.PHONY: bxcan-test bxcan-mutants bxcan-ring bxcan-regs-check bxcan-fw bxcan-renode nucleo-fw nucleo-flash-ecu nucleo-flash-tester
 # Only the driver's own tests, for the planted bugs.
 $(BUILD)/bxcan_tests: $(BXCAN_SRC) tests/test_bxcan.c tools/bxcan_test_main.c $(wildcard drivers/bxcan*.h models/bxcan*.h)
 	@mkdir -p $(BUILD)
@@ -243,6 +243,12 @@ bxcan-regs-check:
 	tools/bxcan-regs-check.sh
 bxcan-fw:
 	$(MAKE) -f firmware/stm32f4/Makefile
+# Nucleo boards (docs/BRINGUP.md). Their own folder, so the crystal build is not reused.
+NUCLEO = $(MAKE) -f firmware/stm32f4/Makefile OUT=build/nucleo EXTRA=-DBOARD_HSE_BYPASS
+nucleo-fw:
+	$(NUCLEO)
+nucleo-flash-ecu nucleo-flash-tester: nucleo-flash-%: nucleo-fw
+	st-flash $(if $(SERIAL),--serial $(SERIAL)) --connect-under-reset --reset write build/nucleo/$*.bin 0x08000000
 # Needs Renode: tools/fetch-renode.sh (CI does this).
 bxcan-renode:
 	python3 tools/bxcan_renode_check.py --renode third_party/renode/renode --mutants
