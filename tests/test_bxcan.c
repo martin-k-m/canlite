@@ -1,4 +1,5 @@
 /* The bxCAN driver against the fake controller in models/bxcan_model.c. */
+#include <stdatomic.h>
 #include <string.h>
 
 #include "bxcan.h"
@@ -1016,6 +1017,292 @@ static void test_init_again_with_a_stuck_mailbox(void) {
     CHECK(send_id(&na, 0x100, 0) == CL_ERR_STATE);
 }
 
+/* ---- edges ---- */
+
+/* A second opinion on the calculator. It walks the register fields, not the number of quanta,
+ * and tries every prescaler instead of working one out. */
+typedef struct {
+    bool usable;
+    uint32_t miss; /* best sample point distance for this many quanta */
+} quanta_t;
+
+static void timing_oracle_case(uint32_t pclk, uint32_t rate, uint32_t want_sp, uint32_t tol,
+                               const quanta_t *table, unsigned *accepted) {
+    uint64_t best_ppm = UINT64_MAX;
+    uint32_t best_miss = 0;
+    uint32_t best_q = 0;
+    for (uint32_t brp = 1; brp <= 1024U; brp++) {
+        for (uint32_t q = 8; q <= 25U; q++) {
+            if (!table[q].usable) {
+                continue;
+            }
+            const uint64_t ticks = (uint64_t)rate * brp * q;
+            const uint64_t off = (ticks > pclk) ? (ticks - pclk) : (pclk - ticks);
+            if (off * 1000000U > tol * ticks) {
+                continue;
+            }
+            const uint64_t ppm = (off * 1000000U + ticks - 1U) / ticks;
+            const bool better =
+                ppm < best_ppm || (ppm == best_ppm && (table[q].miss < best_miss ||
+                                                       (table[q].miss == best_miss && q > best_q)));
+            if (better) {
+                best_ppm = ppm;
+                best_miss = table[q].miss;
+                best_q = q;
+            }
+        }
+    }
+    bxcan_timing_t t;
+    const cl_status_t st = bxcan_timing_calc(pclk, rate, (uint16_t)want_sp, tol, &t);
+    CHECK((st == CL_OK) == (best_q != 0U));
+    if (st != CL_OK || best_q == 0U) {
+        return;
+    }
+    (*accepted)++;
+    const uint32_t q = 1U + t.ts1 + t.ts2;
+    const uint32_t sp = ((1U + t.ts1) * 1000U + q / 2U) / q;
+    const uint32_t miss = (sp > want_sp) ? (sp - want_sp) : (want_sp - sp);
+    const uint64_t ticks = (uint64_t)rate * t.prescaler * q;
+    const uint64_t off = (ticks > pclk) ? (ticks - pclk) : (pclk - ticks);
+    CHECK(t.error_ppm == best_ppm && (off * 1000000U + ticks - 1U) / ticks == best_ppm);
+    CHECK(q == best_q && miss == best_miss && sp == t.sample_permille);
+}
+
+static void test_timing_many_clocks_and_rates(void) {
+    static const uint32_t clocks[] = {
+        1000000,  4000000,  7372800,  8000000,   11059200,  12000000,  14745600,
+        16000000, 24000000, 25000000, 30000000,  32000000,  36000000,  40000000,
+        42000000, 45000000, 48000000, 50000000,  54000000,  60000000,  72000000,
+        80000000, 84000000, 90000000, 100000000, 120000000, 168000000, 180000000};
+    static const uint32_t named[] = {5000,   10000,  20000,  33333,  47619,  50000,
+                                     83333,  95238,  100000, 125000, 250000, 307692,
+                                     500000, 615384, 666666, 800000, 888888, 1000000};
+    static const uint32_t points[] = {750, 875};
+    static const uint32_t tolerances[] = {0, 1000, 5000, 20000};
+    const size_t nnamed = sizeof(named) / sizeof(named[0]);
+    unsigned cases = 0;
+    unsigned accepted = 0;
+    for (size_t p = 0; p < 2U; p++) {
+        quanta_t table[26] = {{false, 0}};
+        for (uint32_t ts1 = 1; ts1 <= 16U; ts1++) {
+            for (uint32_t ts2 = 2; ts2 <= 8U; ts2++) {
+                const uint32_t q = 1U + ts1 + ts2;
+                if (q < 8U || q > 25U) {
+                    continue;
+                }
+                const uint32_t sp = ((1U + ts1) * 1000U + q / 2U) / q;
+                const uint32_t miss = (sp > points[p]) ? (sp - points[p]) : (points[p] - sp);
+                if (miss <= 50U && (!table[q].usable || miss < table[q].miss)) {
+                    table[q].usable = true;
+                    table[q].miss = miss;
+                }
+            }
+        }
+        for (size_t c = 0; c < sizeof(clocks) / sizeof(clocks[0]); c++) {
+            /* the named rates, then a stride across the whole range */
+            for (size_t r = 0; r < nnamed + 126U; r++) {
+                const uint32_t rate =
+                    (r < nnamed) ? named[r] : (uint32_t)(5000U + (r - nnamed) * 7919U);
+                timing_oracle_case(clocks[c], rate, points[p], tolerances[(c + r) % 4U], table,
+                                   &accepted);
+                cases++;
+            }
+        }
+    }
+    CHECK(cases == 8064U);
+    CHECK(accepted > 1000U && accepted < cases); /* both answers really happen */
+}
+
+static void test_init_refuses_every_bad_field(void) {
+    fresh_start();
+    node_prepare(&na);
+    for (unsigned k = 0; k < 17U; k++) {
+        bxcan_cfg_t c = na.cfg;
+        switch (k) {
+        case 0: c.regs = NULL; break;
+        case 1: c.filter_regs = NULL; break;
+        case 2: c.filters = NULL; break;
+        case 3: c.rx_buf = NULL; break;
+        case 4: c.tx_buf = NULL; break;
+        case 5: c.now_ms = NULL; break;
+        case 6: c.nfilters = 15; break; /* a controller has 14 banks */
+        case 7: c.first_bank = 7; break;
+        case 8: c.rx_cap = 0; break;
+        case 9: c.tx_cap = 0; break;
+        case 10: c.timeout_ms = 1; break;
+        case 11: c.max_spins = 0; break;
+        case 12: c.timing.prescaler = 0; break;
+        case 13: c.timing.prescaler = 1025; break;
+        case 14: c.timing.ts1 = 17; break;
+        case 15: c.timing.ts2 = 9; break;
+        default: c.timing.sjw = 0; break;
+        }
+        CHECK(bxcan_init(&na.can, &c) == CL_ERR_ARG);
+    }
+    static const bxcan_filter_t bad[] = {
+        {.kind = BXCAN_FILTER_PAIR, .id_a = 1, .mask_or_id_b = 0x800},
+        {.kind = BXCAN_FILTER_MASK, .id_a = 1, .mask_or_id_b = 0x800},
+        {.kind = BXCAN_FILTER_MASK, .flags = CAN_FLAG_EXT, .id_a = 0x20000000},
+        {.kind = BXCAN_FILTER_PAIR, .flags = CAN_FLAG_FD, .id_a = 1, .mask_or_id_b = 1},
+        {.kind = (bxcan_filter_kind_t)3},
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        bxcan_cfg_t c = na.cfg;
+        c.filters = &bad[i];
+        CHECK(bxcan_init(&na.can, &c) == CL_ERR_ARG);
+    }
+    /* A refused configuration touches no register. */
+    CHECK(na.hw.violations == 0);
+    CHECK(na.hw.reg[offsetof(bxcan_regs_t, FA1R) / 4U] == 0U);
+    CHECK((na.hw.reg[0] & BXCAN_MCR_SLEEP) != 0U);
+}
+
+static void test_all_filter_banks(void) {
+    bxcan_filter_t set[14];
+    memset(set, 0, sizeof(set));
+    for (uint32_t i = 0; i < 14U; i++) {
+        set[i].kind = BXCAN_FILTER_PAIR;
+        set[i].id_a = 0x100U + i;
+        set[i].mask_or_id_b = 0x100U + i;
+    }
+    for (uint8_t first = 0; first <= 14U; first = (uint8_t)(first + 14U)) {
+        fresh_start();
+        node_prepare(&na);
+        na.cfg.filters = set;
+        na.cfg.nfilters = 14;
+        na.cfg.first_bank = first;
+        REQUIRE(bxcan_init(&na.can, &na.cfg) == CL_OK);
+        CHECK(na.hw.violations == 0);
+        CHECK(na.hw.reg[offsetof(bxcan_regs_t, FA1R) / 4U] == (0x3FFFU << first));
+        if (first == 0U) { /* the fake controller receives through CAN1's banks only */
+            for (uint32_t i = 0; i < 14U; i++) {
+                CHECK(hears(&na, 0x100U + i, 0));
+            }
+            CHECK(!hears(&na, 0x10E, 0));
+            /* Starting again with fewer filters must switch the other banks off. */
+            na.cfg.nfilters = 1;
+            REQUIRE(bxcan_init(&na.can, &na.cfg) == CL_OK);
+            CHECK(hears(&na, 0x100, 0));
+            CHECK(!hears(&na, 0x10D, 0));
+        }
+    }
+}
+
+/* Counts stay exact over several overflows, also when the ring indexes wrap at 2^32. */
+static void test_rx_counts_over_many_overflows(void) {
+    fresh_start();
+    node_start(&na);
+    atomic_store(&na.can.rx.head, UINT32_MAX - 2U);
+    atomic_store(&na.can.rx.tail, UINT32_MAX - 2U);
+    for (unsigned round = 1; round <= 3U; round++) {
+        for (uint8_t i = 0; i < RX_CAP + 5U; i++) {
+            const can_frame_t f = frame(0x100, 0, 1, i);
+            (void)bxcan_model_rx(&na.hw, &f);
+            (void)serve(&na);
+        }
+        can_frame_t got;
+        for (uint8_t i = 0; i < RX_CAP; i++) {
+            REQUIRE(bxcan_recv(&na.can, &got) == CL_OK);
+            CHECK(got.data[0] == i);
+        }
+        CHECK(bxcan_recv(&na.can, &got) == CL_AGAIN);
+        /* Now the interrupt is late: ten frames into a FIFO of three. */
+        for (uint8_t i = 0; i < 10U; i++) {
+            const can_frame_t f = frame(0x100, 0, 1, i);
+            (void)bxcan_model_rx(&na.hw, &f);
+        }
+        (void)serve(&na);
+        while (bxcan_recv(&na.can, &got) == CL_OK) {
+        }
+        const bxcan_stats_t s = bxcan_get_stats(&na.can);
+        CHECK(s.rx_ring_full == 5U * round);
+        CHECK(s.rx_overruns == round); /* one per event, not one per lost frame */
+        CHECK(s.rx_frames == (RX_CAP + 3U) * round);
+    }
+}
+
+/* All 720 orders of six frames, on an idle bus or with the first one already on the wire. What
+ * comes out is sorted by identifier, apart from the frame that had already started. */
+static void test_tx_every_order(void) {
+    unsigned wrong = 0;
+    for (unsigned on_wire = 0; on_wire <= 1U; on_wire++) {
+        for (unsigned perm = 0; perm < 720U; perm++) {
+            uint32_t left[6] = {0, 1, 2, 3, 4, 5};
+            uint32_t order[6];
+            unsigned code = perm;
+            for (unsigned n = 6; n > 0U; n--) {
+                const unsigned pick = code % n;
+                code /= n;
+                order[6U - n] = left[pick];
+                for (unsigned i = pick; i + 1U < n; i++) {
+                    left[i] = left[i + 1U];
+                }
+            }
+            fresh_start();
+            node_start(&na);
+            int box = -1;
+            for (unsigned i = 0; i < 6U; i++) {
+                wrong += (send_id(&na, 0x100U + order[i], 0) != CL_OK) ? 1U : 0U;
+                (void)serve(&na);
+                if (i == 0U && on_wire == 1U) {
+                    box = bxcan_model_tx_start(&na.hw);
+                }
+            }
+            uint32_t expect = 0x100;
+            if (box >= 0) {
+                bxcan_model_tx_end(&na.hw, box, true);
+                (void)serve(&na);
+            }
+            for (unsigned i = on_wire; i < 6U; i++) {
+                if (on_wire == 1U && expect == 0x100U + order[0]) {
+                    expect++;
+                }
+                wrong += (send_one(&na).id != expect) ? 1U : 0U;
+                expect++;
+            }
+            wrong += bxcan_tx_idle(&na.can) ? 0U : 1U;
+            wrong += (bxcan_get_stats(&na.can).tx_ok != 6U) ? 1U : 0U;
+            wrong += na.hw.violations;
+        }
+    }
+    CHECK(wrong == 0U);
+}
+
+/* A full queue refuses even the most urgent frame, and then nothing is aborted for it. */
+static void test_tx_full_queue_refuses_urgent(void) {
+    fresh_start();
+    node_prepare(&na);
+    na.cfg.tx_cap = 3;
+    REQUIRE(bxcan_init(&na.can, &na.cfg) == CL_OK);
+    for (uint32_t id = 0x700; id < 0x703U; id++) {
+        CHECK(send_id(&na, id, 0) == CL_OK);
+    }
+    CHECK(send_id(&na, 0x001, 0) == CL_ERR_BUSY);
+    CHECK(!na.hw.abort_asked[0] && !na.hw.abort_asked[1] && !na.hw.abort_asked[2]);
+    CHECK(send_one(&na).id == 0x700);
+    CHECK(send_id(&na, 0x001, 0) == CL_OK);
+    CHECK(send_one(&na).id == 0x001);
+    CHECK(bxcan_get_stats(&na.can).tx_requeued == 0);
+}
+
+/* Flush while a frame is on the wire and then fails: it is discarded once and never sent. A new
+ * frame with the same identifier waits for the mailbox to be reported free. */
+static void test_tx_flush_on_the_wire(void) {
+    fresh_start();
+    node_start(&na);
+    CHECK(send_id(&na, 0x100, 1) == CL_OK);
+    const int box = bxcan_model_tx_start(&na.hw);
+    bxcan_tx_flush(&na.can);
+    CHECK(send_id(&na, 0x100, 2) == CL_OK);
+    CHECK(bxcan_model_next_box(&na.hw) == box);
+    bxcan_model_tx_end(&na.hw, box, false);
+    (void)serve(&na);
+    CHECK(send_one(&na).data[0] == 2);
+    CHECK(bxcan_tx_idle(&na.can));
+    const bxcan_stats_t s = bxcan_get_stats(&na.can);
+    CHECK(s.tx_discarded == 1 && s.tx_ok == 1 && s.tx_requeued == 0);
+}
+
 void run_bxcan_tests(void) {
     RUN(test_timing_known_values);
     RUN(test_timing_refuses);
@@ -1048,4 +1335,11 @@ void run_bxcan_tests(void) {
     RUN(test_isotp_stmin_on_the_wire);
     RUN(test_init_again_drops_old_frames);
     RUN(test_init_again_with_a_stuck_mailbox);
+    RUN(test_timing_many_clocks_and_rates);
+    RUN(test_init_refuses_every_bad_field);
+    RUN(test_all_filter_banks);
+    RUN(test_rx_counts_over_many_overflows);
+    RUN(test_tx_every_order);
+    RUN(test_tx_full_queue_refuses_urgent);
+    RUN(test_tx_flush_on_the_wire);
 }
