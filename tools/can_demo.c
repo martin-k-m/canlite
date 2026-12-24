@@ -80,11 +80,13 @@ static void node_start(node_t *n, uint32_t tx_id, uint32_t rx_id) {
     n->cfg.max_spins = 1000;
     n->cfg.auto_recover = true;
     check(bxcan_init(&n->can, &n->cfg) == CL_OK, "bxcan_init");
-    const isotp_cfg_t c = {.tx_id = tx_id,
-                           .rx_id = rx_id,
-                           .frame_len = 8,
-                           .pad_byte = 0xCC,
-                           .timeout_ms = 100};
+    const isotp_cfg_t c = {
+        .tx_id = tx_id,
+        .rx_id = rx_id,
+        .frame_len = 8,
+        .pad_byte = 0xCC,
+        .timeout_ms = 100,
+    };
     check(isotp_init(&n->tp, &c, n->buf, sizeof(n->buf)) == CL_OK, "isotp_init");
     check(bxcan_isotp_init(&n->link, &n->can, &n->tp, NULL, NULL) == CL_OK, "bxcan_isotp_init");
 }
@@ -257,7 +259,8 @@ int main(void) {
         msg[i] = (uint8_t)(i * 7U + (i >> 8U));
     }
     (void)printf("Two bxCAN driver nodes on a fake controller. No board, no wire.\n");
-    (void)printf("Times are simulated bus time, computed from bit counts. Software takes\nno time.\n\n");
+    (void)printf("Times are simulated bus time, computed from bit counts.\n");
+    (void)printf("The software takes no time.\n\n");
     show_transfers();
     show_bus_off();
     show_load();
