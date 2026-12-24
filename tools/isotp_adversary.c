@@ -796,8 +796,10 @@ static void set_up(side_t *s) {
 }
 
 static bool at_rest(const side_t *s) {
-    return !s->running && isotp_rx_state(&s->tp) == ISOTP_RX_IDLE && receiver_is_empty(s) &&
-           s->can.state == BXCAN_RUNNING && bxcan_tx_idle(&s->can) && !s->link.has_waiting;
+    /* After bxcan_init the driver may not know yet that the controller is still bus-off. */
+    const bool on_bus = s->can.state == BXCAN_RUNNING && bxcan_model_on_bus(&s->hw);
+    return on_bus && !s->running && isotp_rx_state(&s->tp) == ISOTP_RX_IDLE &&
+           receiver_is_empty(s) && bxcan_tx_idle(&s->can) && !s->link.has_waiting;
 }
 
 /* The faults are over. Everything that was started has to end. */
