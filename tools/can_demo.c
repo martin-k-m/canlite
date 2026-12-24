@@ -67,7 +67,8 @@ static void node_start(node_t *n, uint32_t tx_id, uint32_t rx_id) {
     bxcan_model_init(&n->hw);
     n->cfg.regs = &n->hw.window;
     n->cfg.filter_regs = &n->hw.window;
-    check(bxcan_timing_calc(8000000, rate, 875, 0, &n->cfg.timing) == CL_OK, "bit timing");
+    const uint16_t sample = (rate == 1000000U) ? 750U : 875U; /* 8 clocks per bit at 1M */
+    check(bxcan_timing_calc(8000000, rate, sample, 0, &n->cfg.timing) == CL_OK, "bit timing");
     n->cfg.filters = accept_all;
     n->cfg.nfilters = 1;
     n->cfg.rx_buf = n->rx_buf;
