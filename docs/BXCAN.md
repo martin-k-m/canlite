@@ -24,7 +24,7 @@ There is no malloc. The queues are arrays that the caller passes in.
 
 The interrupt copies each frame into the ring. The main loop empties the ring. If it is away too long, frames are dropped and counted in `rx_ring_full`.
 
-The worst case is a bus that is always busy with the shortest frames. A classic frame with an 11-bit id and no data is 44 bits when it needs no stuff bit. 3 bits of intermission follow. So one frame can arrive every **47 bit times**.
+The worst case is a bus that is always busy with the shortest frames. The shortest classic frame is 44 bits: a remote frame with an 11-bit id that needs no stuff bit. (The shortest data frame is 45 bits, because a frame without data has seven zeros in a row.) 3 bits of intermission follow. So one frame can arrive every **47 bit times**. If your bus has no remote frames, this is 1 bit in 48 on the safe side.
 
 A ring of N frames, empty when the main loop leaves, loses nothing if the loop is back within N x 47 bit times. The hardware FIFO adds nothing to this, because the interrupt keeps emptying it, also into a full ring.
 

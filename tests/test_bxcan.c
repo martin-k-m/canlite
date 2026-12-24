@@ -1379,15 +1379,22 @@ static void test_isotp_bus_off_with_a_frame_waiting(void) {
 
 static void test_shortest_frame_is_44_bits(void) {
     static can_bits_t bits;
-    size_t shortest = CAN_BITS_MAX;
+    size_t data = CAN_BITS_MAX;
+    size_t remote = CAN_BITS_MAX;
     for (uint32_t id = 0; id <= CAN_ID_STD_MASK; id++) {
-        for (unsigned rtr = 0; rtr <= 1U; rtr++) {
-            const can_frame_t f = frame(id, rtr ? CAN_FLAG_RTR : 0U, 0, 0);
+        can_frame_t f = frame(id, 0, 0, 0);
+        REQUIRE(can_encode_bits(&f, true, &bits) == CL_OK);
+        data = (bits.n < data) ? bits.n : data;
+        /* A remote frame carries no data, but its length code may still be 0 to 8. */
+        for (uint8_t len = 0; len <= 8U; len++) {
+            f.flags = CAN_FLAG_RTR;
+            f.len = len;
             REQUIRE(can_encode_bits(&f, true, &bits) == CL_OK);
-            shortest = (bits.n < shortest) ? bits.n : shortest;
+            remote = (bits.n < remote) ? bits.n : remote;
         }
     }
-    CHECK(shortest == 44U); /* so some frame needs no stuff bit at all */
+    CHECK(data == 45U);   /* seven zeros in a row without data: always one stuff bit */
+    CHECK(remote == 44U); /* some remote frame needs no stuff bit at all */
 }
 
 /* Frames end at bit times 1, 48, 95, ... and the main loop empties the ring at time 0 and
