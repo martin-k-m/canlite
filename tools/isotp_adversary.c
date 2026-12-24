@@ -46,7 +46,7 @@ typedef enum {
     WHY_TOO_LONG = 0, /* longer than the receive buffer */
     WHY_LOST,         /* acknowledged, then lost in a full FIFO or a full ring */
     WHY_RESTART,      /* the receiver called bxcan_init, which empties the ring */
-    WHY_ABSENT,       /* a third node acknowledged while the receiver was off the bus */
+    WHY_ABSENT,       /* the receiver was off the bus, or a third node acknowledged for it */
     WHY_REPEATED,     /* a CAN frame came twice, so the sequence number was wrong */
     WHY_BUSY,         /* the program had not taken the message before */
     WHY_GAVE_UP,      /* the receiver ran into its timeout, the sender did not know */
@@ -55,7 +55,7 @@ typedef enum {
 
 static const char *const why_text[WHY_COUNT] = {
     "message longer than the receive buffer", "frame lost in a full FIFO or ring",
-    "receiver restarted its driver",          "receiver off the bus, a third node acknowledged",
+    "receiver restarted its driver",          "receiver was off the bus",
     "CAN frame repeated on the wire",         "receiving program had not taken the last message",
     "receiver timed out first"};
 
@@ -63,6 +63,7 @@ typedef struct {
     size_t len;
     bool ok;
     bool delivered;
+    bool repeated;              /* it is a single frame, and that came twice */
     uint32_t before[WHY_COUNT]; /* the counters of the receiver when the send began */
 } message_t;
 
@@ -85,7 +86,6 @@ typedef struct {
     unsigned acked; /* frames of the newest message that were acknowledged */
     /* as a receiver */
     int last; /* number of the last message delivered */
-    uint32_t repeats_at_last;
     uint32_t why[WHY_COUNT];
     uint32_t old_ring_full; /* counted before the last restart */
     unsigned stalled;       /* ms until the main loop runs again */
@@ -260,7 +260,10 @@ static void arrives(side_t *to, const can_frame_t *f) {
 static void count_error(side_t *s) {
     if (bxcan_model_on_bus(&s->hw)) {
         bxcan_model_set_counters(&s->hw, s->hw.tec + 8U, s->hw.rec);
-        total.bus_offs += (s->hw.tec > 255U) ? 1U : 0U;
+        if (s->hw.tec > 255U) {
+            total.bus_offs++;
+            s->why[WHY_ABSENT]++;
+        }
     }
 }
 
@@ -293,6 +296,7 @@ static void wire_end(void) {
         bxcan_model_tx_end(&s->hw, wire_box, false);
         bxcan_model_set_counters(&s->hw, 256, 0);
         total.bus_offs++;
+        s->why[WHY_ABSENT]++;
     } else if (chance(plan.error)) {
         /* A bit error or a lost acknowledge: every node drops the frame, the sender repeats. */
         total.errors++;
@@ -302,6 +306,9 @@ static void wire_end(void) {
         /* An error in the very last bit: the receiver has the frame, the sender repeats it. */
         arrives(to, &f);
         to->why[WHY_REPEATED]++;
+        if (f.id == s->tp.cfg.tx_id && (f.data[0] >> 4U) == 0U) {
+            s->msg[f.data[1]].repeated = true; /* the second byte is the message number */
+        }
         bxcan_model_tx_end(&s->hw, wire_box, false);
         count_error(s);
     } else if (heard || (plan.witness && unplugged == 0U)) {
@@ -436,7 +443,9 @@ static void check_sender(side_t *s) {
     if (result == CL_AGAIN) {
         broken("no_result", s);
     }
-    if (!m->ok && plan.clean && nothing_happened(peer_of(s), m)) {
+    /* The flow control for this node can get lost too. */
+    if (!m->ok && plan.clean && reason_count(s, WHY_LOST) == 0U &&
+        nothing_happened(peer_of(s), m)) {
         broken("failed_without_a_fault", s);
     }
     if (result == CL_ERR_TIMEOUT && !plan.sloppy) {
@@ -460,9 +469,7 @@ static void check_delivery(side_t *s) {
         broken("bad_data_delivered", s);
         return;
     }
-    const bool again = (int)number == s->last && len <= 7U &&
-                       s->why[WHY_REPEATED] != s->repeats_at_last;
-    if ((int)number <= s->last && !again) {
+    if ((int)number < s->last || ((int)number == s->last && !from->msg[number].repeated)) {
         broken("delivered_again", s);
     }
     for (size_t i = 0; i < GUARD; i++) {
@@ -471,7 +478,6 @@ static void check_delivery(side_t *s) {
         }
     }
     s->last = (int)number;
-    s->repeats_at_last = s->why[WHY_REPEATED];
     total.delivered += from->msg[number].delivered ? 0U : 1U;
     from->msg[number].delivered = true;
     isotp_rx_release(&s->tp);
