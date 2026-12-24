@@ -40,7 +40,7 @@
 #define GUARD_BYTE 0xA5U
 #define REPORTS_PER_RULE 5U
 #define MAX_RULES 20U
-#define TRACE 60U
+#define TRACE 300U
 
 /* Why a message can be missing although its sender said CL_OK. */
 typedef enum {

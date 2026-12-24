@@ -1824,6 +1824,42 @@ static void test_isotp_lost_frame_ends_the_reception(void) {
     }
 }
 
+/* The same hole, but the frames in front of it were not looked at either when it happened. So it
+ * is not enough to notice that something was lost: it matters where. */
+static void test_isotp_lost_frame_behind_unread_ones(void) {
+    const can_frame_t other = frame(0x111, 0, 1, 0);
+    for (unsigned how = 0; how < 3U; how++) {
+        both_endpoints();
+        feed_nb(0x10, 20, 0xAA);
+        feed_nb(0x21, 0xAA, 0xAA);
+        if (how == 0U) { /* 2 + 6 frames fill the ring, then three are lost */
+            (void)serve(&nb);
+            for (unsigned i = 2; i < RX_CAP; i++) {
+                (void)bxcan_model_rx(&nb.hw, &other);
+                (void)serve(&nb);
+            }
+            feed_nb(0x22, 0xAA, 0xAA);
+            (void)serve(&nb);
+            CHECK(bxcan_get_stats(&nb.can).rx_ring_full == 1);
+            CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        } else if (how == 1U) { /* the FIFO keeps the first two and the newest */
+            feed_nb(0x22, 0xAA, 0xAA);
+            feed_nb(0x10, 125, 0xBB);
+            feed_nb(0x21, 0xBB, 0xBB);
+        } else { /* a restart keeps the FIFO, but hears nothing for a while */
+            CHECK(bxcan_init(&nb.can, &nb.cfg) == CL_OK);
+        }
+        feed_nb(0x22, 0xBB, 0xBB);
+        (void)serve(&nb);
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        const uint8_t *got = NULL;
+        size_t len = 0;
+        CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_AGAIN);
+        CHECK(isotp_rx_error(&eb.tp) == CL_ERR_SEQ);
+        next_message_works();
+    }
+}
+
 /* Random faults at any register access: frames that fail, bus-off, recovery, flushes. ISO-TP is
  * polled six times less often than the driver, so some bus-offs come and go unseen. The test
  * counts acknowledged frames on the wire by itself and compares when a send claims CL_OK. */
@@ -2076,6 +2112,7 @@ void run_bxcan_tests(void) {
     RUN(test_isotp_waiting_go_on_is_dropped);
     RUN(test_isotp_late_go_on_is_dropped);
     RUN(test_isotp_lost_frame_ends_the_reception);
+    RUN(test_isotp_lost_frame_behind_unread_ones);
     RUN(test_isotp_ok_only_if_all_frames_got_through);
     RUN(test_shortest_frame_is_44_bits);
     RUN(test_rx_budget_of_the_main_loop);
