@@ -219,6 +219,10 @@ bxcan-fw:
 # Needs Renode: tools/fetch-renode.sh (CI does this).
 bxcan-renode:
 	python3 tools/bxcan_renode_check.py --renode third_party/renode/renode --mutants
+# Flash, RAM and stack of the driver and ISO-TP, built as for a Nucleo-F446RE. Nothing is run.
+.PHONY: bxcan-size
+bxcan-size:
+	$(MAKE) -f firmware/stm32f4/Makefile OUT=build/size EXTRA=-DBOARD_HSE_BYPASS sizes
 
 all-checks: test nomalloc fuzz-replay lint
 
