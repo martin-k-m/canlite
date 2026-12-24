@@ -406,7 +406,8 @@ static void build_consecutive(isotp_t *it, can_frame_t *out, uint32_t now_ms) {
             return;
         }
     }
-    it->tx_next_ms = now_ms + it->tx_stmin_ms;
+    /* This frame may go out at the very end of the tick now_ms, so one more tick has to pass. */
+    it->tx_next_ms = now_ms + ((it->tx_stmin_ms == 0U) ? 0U : it->tx_stmin_ms + 1U);
 }
 
 bool isotp_fc_due(isotp_t *it, uint32_t now_ms) {
