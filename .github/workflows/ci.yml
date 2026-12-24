@@ -5,6 +5,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
@@ -28,6 +29,7 @@ jobs:
   # give the committed numbers and figure.
   rta:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Tests
@@ -41,6 +43,7 @@ jobs:
   # same on copies of the code with planted bugs. Must give the committed numbers.
   boot:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Power cuts, damaged transfers, planted bugs
@@ -56,16 +59,23 @@ jobs:
   # The FreeRTOS firmware, built for Cortex-M3 and tested in QEMU. No hardware.
   qemu:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
-        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm gdb-multiarch
+        timeout-minutes: 20
+        run: tools/ci-apt.sh gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm gdb-multiarch
       - name: Get FreeRTOS (pinned release from the official repository)
         run: tools/fetch-freertos.sh
+      - name: A machine that hangs ends the test scripts, with its output
+        timeout-minutes: 2
+        run: python3 tools/time_limit_check.py
       - name: Build and test in QEMU
+        timeout-minutes: 6
         run: make rtos-test
       - name: Update the firmware in QEMU, killed at every 8th flash step and around the switch
-        run: make boot-test BOOT_TEST_ARGS="--stride 8 --random-kills 20"
+        timeout-minutes: 12
+        run: make boot-test BOOT_TEST_ARGS="--stride 8 --random-kills 20 --limit 600"
 
   # The bxCAN driver for STM32F4 (docs/BXCAN.md): register definitions against ST's header,
   # planted bugs, and the firmware on two boards in Renode. No hardware.
@@ -75,7 +85,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
-        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+        timeout-minutes: 20
+        run: tools/ci-apt.sh gcc-arm-none-eabi libnewlib-arm-none-eabi
       - name: Registers and addresses against ST's header (pinned)
         run: make bxcan-regs-check
       - name: Flash, RAM and stack frames of the STM32F446 build

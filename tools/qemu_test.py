@@ -19,6 +19,8 @@ import tempfile
 import threading
 import time
 
+import time_limit
+
 
 class Qemu:
     """One running emulated machine, with its console on pipes."""
@@ -36,6 +38,7 @@ class Qemu:
         self.out = ""
         self.seen = 0  # how much of the output earlier expect() calls used up
         self.lock = threading.Condition()
+        time_limit.running.add(self)
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -46,6 +49,9 @@ class Qemu:
             with self.lock:
                 self.out += chunk.decode("ascii", "replace")
                 self.lock.notify_all()
+
+    def said(self):
+        return self.out
 
     def expect(self, pattern, timeout=10.0):
         """Wait for a regular expression in the output not yet consumed.
@@ -75,6 +81,7 @@ class Qemu:
     def set_temperature(self, milli_c):
         """Change the world's temperature, as seen by QEMU's sensor."""
         with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(10)  # a QEMU that hangs must not hang the test
             s.connect(self.qmp_path)
             f = s.makefile("rw")
             f.readline()  # greeting
@@ -92,6 +99,7 @@ class Qemu:
     def close(self):
         self.proc.kill()
         self.proc.wait()
+        time_limit.running.discard(self)
         self.dir.cleanup()
 
 
@@ -228,7 +236,9 @@ def main():
     p.add_argument("--cross", default="arm-none-eabi-")
     p.add_argument("--elf", default="build/rtos/canlite-rtos.elf")
     p.add_argument("-k", default="", help="run only tests whose name contains this")
+    p.add_argument("--limit", type=int, default=240, help="seconds for the whole run")
     args = p.parse_args()
+    time_limit.start(args.limit)
 
     tests = [(n, f) for n, f in globals().items() if n.startswith("test_") and args.k in n]
     failed = 0
