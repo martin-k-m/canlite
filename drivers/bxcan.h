@@ -162,7 +162,8 @@ typedef struct {
  * called again to restart: frames not yet sent are dropped, frames in the receive FIFO are kept.
  * CL_ERR_TIMEOUT: no answer from the peripheral (is its clock on?), or the bus never showed
  * 11 recessive bits (no transceiver, stuck wire). The controller is then left in init
- * mode with its interrupts off. */
+ * mode with its interrupts off.
+ * During bus-off, CL_OK means that the recovery has started: call bxcan_poll until CL_OK. */
 cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg);
 
 /* Queue a classic frame. Never waits. CL_OK means "queued", not "sent": see bxcan_tx_idle.
