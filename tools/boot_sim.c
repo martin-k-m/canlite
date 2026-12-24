@@ -344,7 +344,7 @@ static int run_device(uint32_t size) {
         if (version == 0U) {
             damaged_starts++; /* it could do anything; here it hangs */
         } else if (good) {
-            (void)boot_confirm(&flash);
+            (void)boot_confirm(&flash, slot);
             return dev.nor.dead ? RUN_CUT : (int)version;
         }
     }

@@ -57,6 +57,10 @@ static uint8_t install(uint32_t version) {
     return ask(finish, 1U);
 }
 
+static cl_status_t confirm(uint8_t running) {
+    return boot_confirm(&fl, running);
+}
+
 static void test_crc32_published_check_value(void) {
     const uint8_t *text = (const uint8_t *)"123456789";
     CHECK(boot_crc32(0U, text, 9U) == 0xCBF43926U);
@@ -99,14 +103,14 @@ static void test_boot_new_image_is_on_trial_until_confirmed(void) {
     CHECK(boot_select(&fl, &slot) == CL_ERR_STATE); /* blank: nothing to start */
     CHECK(install(1U) == 0U);
     CHECK(boot_select(&fl, &slot) == CL_OK && slot == 0U);
-    CHECK(boot_confirm(&fl) == CL_OK);
+    CHECK(confirm(slot) == CL_OK);
     CHECK(install(2U) == 0U);
     CHECK(boot_select(&fl, &slot) == CL_OK && slot == 1U);
     CHECK(boot_record_load(&fl, &r) == CL_OK);
     CHECK(!r.confirmed && r.tries == BOOT_TRIES - 1U && r.prev == 0U);
-    CHECK(boot_confirm(&fl) == CL_OK);
+    CHECK(confirm(slot) == CL_OK);
     const uint32_t before = steps;
-    CHECK(boot_confirm(&fl) == CL_OK && boot_select(&fl, &slot) == CL_OK && slot == 1U);
+    CHECK(confirm(slot) == CL_OK && boot_select(&fl, &slot) == CL_OK && slot == 1U);
     CHECK(steps == before); /* a normal start does not wear the flash */
     CHECK(nor.misuse == 0U);
 }
@@ -114,7 +118,7 @@ static void test_boot_new_image_is_on_trial_until_confirmed(void) {
 static void test_boot_rolls_back_after_three_tries(void) {
     uint8_t slot = 9U;
     blank();
-    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && boot_confirm(&fl) == CL_OK);
+    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && confirm(slot) == CL_OK);
     CHECK(install(2U) == 0U);
     for (unsigned i = 0; i < BOOT_TRIES; i++) {
         CHECK(boot_select(&fl, &slot) == CL_OK && slot == 1U);
@@ -141,7 +145,7 @@ static void test_boot_broken_record_sector_starts_the_old_image(void) {
             uint8_t slot = 9U;
             blank();
             CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK);
-            CHECK(boot_confirm(&fl) == CL_OK && install(2U) == 0U);
+            CHECK(confirm(slot) == CL_OK && install(2U) == 0U);
             for (unsigned i = 0; used_up == 1U && i < BOOT_TRIES; i++) {
                 CHECK(boot_select(&fl, &slot) == CL_OK && slot == 1U);
             }
@@ -152,6 +156,9 @@ static void test_boot_broken_record_sector_starts_the_old_image(void) {
                 CHECK(boot_select(&broken, &slot) == CL_OK);
             }
             CHECK(slot == 0U);
+            /* The flash works again. The old image runs, so it must not confirm the new one. */
+            const uint32_t before = steps;
+            CHECK(confirm(slot) == CL_OK && steps == before);
             CHECK(boot_image_check(&fl, 0U, &h) == CL_OK && boot_image_check(&fl, 1U, &h) == CL_OK);
         }
     }
@@ -160,12 +167,12 @@ static void test_boot_broken_record_sector_starts_the_old_image(void) {
 static void test_boot_no_update_while_an_image_is_on_trial(void) {
     uint8_t slot = 9U;
     blank();
-    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && boot_confirm(&fl) == CL_OK);
+    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && confirm(slot) == CL_OK);
     CHECK(install(2U) == 0U);
     /* Slot 0 is now the only proven image. This update would erase it. */
     const uint32_t before = steps;
     CHECK(start(3U) == BOOT_NRC_CONDITIONS && steps == before);
-    CHECK(boot_select(&fl, &slot) == CL_OK && boot_confirm(&fl) == CL_OK);
+    CHECK(boot_select(&fl, &slot) == CL_OK && confirm(slot) == CL_OK);
     CHECK(start(3U) == 0U);
 }
 
@@ -186,7 +193,7 @@ static void test_boot_refuses_old_versions_and_bad_headers(void) {
     uint8_t req[1U + BOOT_HEADER_LEN] = {0x34U};
     const uint8_t body[1] = {0U};
     blank();
-    CHECK(install(5U) == 0U && boot_select(&fl, &slot) == CL_OK && boot_confirm(&fl) == CL_OK);
+    CHECK(install(5U) == 0U && boot_select(&fl, &slot) == CL_OK && confirm(slot) == CL_OK);
     const uint32_t before = steps;
     CHECK(start(5U) == BOOT_NRC_CONDITIONS);
     CHECK(start(4U) == BOOT_NRC_CONDITIONS);
@@ -222,7 +229,7 @@ static void test_boot_requests_out_of_place(void) {
 static void test_boot_damaged_running_image_is_not_started(void) {
     uint8_t slot = 9U;
     blank();
-    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && boot_confirm(&fl) == CL_OK);
+    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && confirm(slot) == CL_OK);
     mem[BOOT_SLOT_ADDR(0U) + BOOT_HEADER_LEN] ^= 1U;
     CHECK(boot_select(&fl, &slot) == CL_ERR_CRC);
     CHECK(install(1U) == 0U); /* the version of a damaged image does not count */

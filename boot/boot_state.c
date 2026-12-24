@@ -149,6 +149,19 @@ cl_status_t boot_record_store(const boot_flash_t *f, boot_record_t *r) {
 
 /* ------------------------------------------------------------- decisions */
 
+/* The new record could not be written, for example because its sector is worn out. The old record
+ * still counts, so the image on trial is not started: nobody would count its tries. The image
+ * before it is good, so start that one. */
+static cl_status_t start_previous(const boot_flash_t *f, const boot_record_t *r, cl_status_t why,
+                                  uint8_t *slot) {
+    boot_header_t h;
+    if (r->prev == BOOT_NO_SLOT || boot_image_check(f, r->prev, &h) != CL_OK) {
+        return why;
+    }
+    *slot = r->prev;
+    return CL_OK;
+}
+
 cl_status_t boot_select(const boot_flash_t *f, uint8_t *slot) {
     boot_record_t r;
     boot_header_t h;
@@ -161,8 +174,11 @@ cl_status_t boot_select(const boot_flash_t *f, uint8_t *slot) {
             /* Count the try BEFORE starting the image: it may never come back. */
             r.tries--;
             st = boot_record_store(f, &r);
+            if (st != CL_OK) {
+                return start_previous(f, &r, st, slot);
+            }
             *slot = r.slot;
-            return st;
+            return CL_OK;
         }
         if (r.prev == BOOT_NO_SLOT) {
             return CL_ERR_STATE; /* the very first image failed: nothing to go back to */
@@ -171,17 +187,17 @@ cl_status_t boot_select(const boot_flash_t *f, uint8_t *slot) {
         r.confirmed = true;
         st = boot_record_store(f, &r);
         if (st != CL_OK) {
-            return st;
+            return start_previous(f, &r, st, slot);
         }
     }
     *slot = r.slot;
     return boot_image_check(f, r.slot, &h);
 }
 
-cl_status_t boot_confirm(const boot_flash_t *f) {
+cl_status_t boot_confirm(const boot_flash_t *f, uint8_t running) {
     boot_record_t r;
     const cl_status_t st = boot_record_load(f, &r);
-    if (st != CL_OK || r.confirmed) {
+    if (st != CL_OK || r.confirmed || r.slot != running) {
         return st;
     }
     r.confirmed = true;

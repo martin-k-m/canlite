@@ -76,10 +76,12 @@ cl_status_t boot_record_load(const boot_flash_t *f, boot_record_t *r);
 cl_status_t boot_record_store(const boot_flash_t *f, boot_record_t *r);
 
 /* Which slot to start? Counts down the tries of an image on trial and goes back to
- * the old one when they are used up. An error means: start nothing, wait for an update. */
+ * the old one when they are used up. If the record cannot be written, it starts the old one and
+ * the record still names the other. An error means: start nothing, wait for an update. */
 cl_status_t boot_select(const boot_flash_t *f, uint8_t *slot);
-/* The running image works: keep it. Safe to call again. */
-cl_status_t boot_confirm(const boot_flash_t *f);
+/* The image in slot `running` works: keep it. Safe to call again. Does nothing if another image is
+ * the one on trial: the old image must not confirm the new one. */
+cl_status_t boot_confirm(const boot_flash_t *f, uint8_t running);
 
 /* --- the update protocol -------------------------------------------------
  * Requests and answers are shaped like UDS (ISO 14229) and use its numbers, but

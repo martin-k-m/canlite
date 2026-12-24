@@ -214,8 +214,11 @@ static __attribute__((noreturn)) void start_image(const boot_flash_t *flash, uin
     put_number(slot);
     put_text(" version ");
     put_number(h.version);
-    put_text(r.confirmed ? " confirmed\r\n" : " on trial, tries left ");
-    if (!r.confirmed) {
+    /* If the record could not be written, this is the old image and the other one is on trial. */
+    const bool trial = !r.confirmed && r.slot == slot;
+    MAILBOX->slot = slot;
+    put_text(trial ? " on trial, tries left " : " confirmed\r\n");
+    if (trial) {
         put_number(r.tries);
         put_text("\r\n");
         /* An image on trial must prove itself before this runs out. */
