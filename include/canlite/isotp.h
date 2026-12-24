@@ -44,7 +44,8 @@ typedef enum {
     ISOTP_TX_IDLE = 0,   /* nothing in progress (see isotp_tx_result for the last outcome) */
     ISOTP_TX_SEND_FIRST, /* the SF or FF is ready to go out */
     ISOTP_TX_WAIT_FC,    /* waiting for the receiver's flow control */
-    ISOTP_TX_SEND_CF     /* sending consecutive frames, honouring STmin and block size */
+    ISOTP_TX_SEND_CF,    /* sending consecutive frames, honouring STmin and block size */
+    ISOTP_TX_WAIT_SENT   /* tx_confirm only: all frames handed out, waiting for isotp_tx_sent */
 } isotp_tx_state_t;
 
 typedef enum {
@@ -70,6 +71,7 @@ typedef struct {
     uint32_t tx_next_ms;
     uint32_t tx_deadline_ms;
     uint8_t tx_waits;
+    bool tx_confirm; /* set by a layer below that calls isotp_tx_sent. isotp_init clears it */
 
     isotp_rx_state_t rx_state;
     cl_status_t rx_error;
@@ -102,10 +104,15 @@ cl_status_t isotp_on_frame(isotp_t *it, const can_frame_t *f, uint32_t now_ms);
 cl_status_t isotp_poll(isotp_t *it, uint32_t now_ms, can_frame_t *out);
 
 isotp_tx_state_t isotp_tx_state(const isotp_t *it);
-/* Outcome of the last send: CL_OK, CL_ERR_TIMEOUT, CL_ERR_OVERFLOW, CL_ERR_BUSY (too
- * many WAITs), CL_ERR_FORM, or what isotp_tx_fail was given. Meaningful once the state is
- * IDLE. */
+/* Outcome of the last send: CL_AGAIN while it runs, then CL_OK, CL_ERR_TIMEOUT,
+ * CL_ERR_OVERFLOW, CL_ERR_BUSY (too many WAITs), CL_ERR_FORM, or what isotp_tx_fail was given.
+ * CL_OK means that the last frame was handed out by isotp_poll. With tx_confirm it means that
+ * the layer below reported all frames as sent. */
 cl_status_t isotp_tx_result(const isotp_t *it);
+
+/* For the layer below, with tx_confirm: every frame handed out has been sent. Ends a send in
+ * state WAIT_SENT with CL_OK, does nothing in any other state. */
+void isotp_tx_sent(isotp_t *it);
 
 /* The layer below could not send a frame of this message. Ends the send with result `why`,
  * also if the last frame was already handed out. */
