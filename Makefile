@@ -205,13 +205,15 @@ bxcan-ring:
 	$(CC) $(WARN) $(INC) -O2 -g -fsanitize=thread -pthread tools/bxcan_ring_threads.c -o $(BUILD)/bxcan_ring_threads
 	$(BUILD)/bxcan_ring_threads
 	@# The same with the ordering taken out must be reported, or this check sees nothing.
+	@# ThreadSanitizer can miss a race in one run (it did once in CI), so it gets 10 tries.
 	@mkdir -p $(BUILD)/ring_bug
 	@sed 's/memory_order_release/memory_order_relaxed/; s/memory_order_acquire/memory_order_relaxed/' \
 	  drivers/bxcan_ring.h > $(BUILD)/ring_bug/bxcan_ring.h
 	@$(CC) $(WARN) -I$(BUILD)/ring_bug $(INC) -O2 -g -fsanitize=thread -pthread tools/bxcan_ring_threads.c \
 	  -o $(BUILD)/bxcan_ring_bug
-	@if $(BUILD)/bxcan_ring_bug > $(BUILD)/ring_bug/log 2>&1; then echo "planted ordering bug NOT caught"; exit 1; \
-	  else grep -q "data race" $(BUILD)/ring_bug/log && echo "bxcan-ring: planted ordering bug caught"; fi
+	@for try in 1 2 3 4 5 6 7 8 9 10; do $(BUILD)/bxcan_ring_bug > $(BUILD)/ring_bug/log 2>&1 || break; done; \
+	  if grep -q "data race" $(BUILD)/ring_bug/log; then echo "bxcan-ring: planted ordering bug caught (try $$try)"; \
+	  else echo "planted ordering bug NOT caught"; exit 1; fi
 bxcan-regs-check:
 	tools/bxcan-regs-check.sh
 bxcan-fw:
