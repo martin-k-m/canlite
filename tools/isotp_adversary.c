@@ -64,7 +64,8 @@ typedef struct {
     size_t len;
     bool ok;
     bool delivered;
-    bool repeated;              /* it is a single frame, and that came twice */
+    unsigned flushes; /* on both sides before it: a flush takes the peer's flow control too */
+    bool repeated;    /* it is a single frame, and that came twice */
     uint32_t before[WHY_COUNT]; /* the counters of the receiver when the send began */
 } message_t;
 
@@ -91,6 +92,7 @@ typedef struct {
     uint32_t old_ring_full; /* counted before the last restart */
     unsigned stalled;       /* ms until the main loop runs again */
     unsigned irq_stalled;   /* ms until interrupts run again */
+    unsigned flushes;
 } side_t;
 
 /* How often things happen, out of 1000. */
@@ -434,6 +436,13 @@ static void restart(side_t *s) {
     (void)bxcan_init(&s->can, &s->cfg); /* if it fails, main_loop tries again */
 }
 
+static void flush(side_t *s) {
+    total.flushes++;
+    s->flushes++;
+    note(s, "flushes", 0);
+    bxcan_tx_flush(&s->can);
+}
+
 static size_t random_length(void) {
     const unsigned r = below(100);
     if (r < 40U) {
@@ -450,6 +459,7 @@ static void start_send(side_t *s, size_t len) {
     message_t *m = &s->msg[number];
     const side_t *to = peer_of(s);
     m->len = len;
+    m->flushes = s->flushes + to->flushes;
     for (unsigned w = 0; w < WHY_COUNT; w++) {
         m->before[w] = reason_count(to, (reason_t)w);
     }
@@ -495,11 +505,11 @@ static void check_sender(side_t *s) {
     }
     /* The flow control for this node can get lost too. */
     if (!m->ok && plan.clean && reason_count(s, WHY_LOST) == 0U &&
-        nothing_happened(peer_of(s), m)) {
+        m->flushes == s->flushes + peer_of(s)->flushes && nothing_happened(peer_of(s), m)) {
         broken("failed_without_a_fault", s);
     }
     if (result == CL_ERR_TIMEOUT && !plan.sloppy) {
-        bxcan_tx_flush(&s->can); /* as bxcan_isotp.h asks */
+        flush(s); /* as bxcan_isotp.h asks */
     }
 }
 
@@ -622,9 +632,7 @@ static void main_loop(side_t *s, bool may_send) {
         restart(s);
     }
     if (chance(plan.flush)) {
-        total.flushes++;
-        note(s, "flushes", 0);
-        bxcan_tx_flush(&s->can);
+        flush(s);
     }
     if (chance(plan.other_frames)) {
         send_other_frame(s);
