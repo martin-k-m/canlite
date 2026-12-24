@@ -16,6 +16,8 @@
  *   ok_but_not_delivered     CL_OK: the other program got the message, or one of the reasons in
  *                            reason_t happened in between. ISO-TP has no answer from the receiving
  *                            program, so "CL_OK means delivered" alone is not true and cannot be.
+ *   pause_too_short          the pause (STmin) that the receiver asked for is on the wire, from the
+ *                            end of one consecutive frame to the start of the next
  *   bad_data_delivered       every message handed to the program is one that was sent, whole
  *   delivered_again          in the order of sending, and twice only after a repeated frame
  *   send_never_ends          also while the faults last, a send ends when nothing moves any more
@@ -92,6 +94,8 @@ typedef struct {
     unsigned started;
     unsigned judged;
     bool running;
+    bool cf_sent;         /* the last frame of a message on the wire was a consecutive frame */
+    uint32_t cf_end;      /* when it ended */
     unsigned acked;       /* frames of the newest message that were acknowledged */
     unsigned quiet_polls; /* polls since the last sign of life of the running send */
     uint32_t quiet_from;  /* time of the first of them */
@@ -136,7 +140,7 @@ typedef struct {
 typedef struct {
     unsigned long runs, clean_runs, sends, ok, failed, delivered, missing[WHY_COUNT];
     unsigned long bus_offs, flushes, restarts, start_overs, unplugs, stalls, wraps, both, errors;
-    unsigned long broken;
+    unsigned long pauses, broken;
 } totals_t;
 
 static side_t side[NODES];
@@ -154,6 +158,7 @@ static unsigned long traced;
 static unsigned unplugged; /* ms until the cable is back */
 static int wire_owner;     /* node whose frame is on the wire, or -1 */
 static int wire_box;
+static uint32_t wire_from; /* when it began */
 
 static const bxcan_filter_t accept_all[1] = {{.kind = BXCAN_FILTER_ALL}};
 
@@ -282,10 +287,24 @@ static uint32_t reason_count(const side_t *s, reason_t why) {
     return (why == WHY_BUSY) ? s->old_dropped + s->tp.rx_dropped : s->why[why];
 }
 
+/* The clock ticks once per ms, so a difference of n ticks can be a pause of just over n - 1 ms. */
+static void check_pause(side_t *s, bool cf) {
+    const uint32_t stmin = peer_of(s)->tp.cfg.stmin;
+    if (cf && s->cf_sent && stmin > 0U) {
+        total.pauses++;
+        if (wire_from - s->cf_end <= stmin) {
+            broken("pause_too_short", s);
+        }
+    }
+    s->cf_sent = cf;
+    s->cf_end = clock_ms;
+}
+
 static void frame_acknowledged(side_t *s, const can_frame_t *f) {
     if (f->id != s->tp.cfg.tx_id || (f->data[0] >> 4U) == 3U) {
         return; /* another frame of this node, or a flow control */
     }
+    check_pause(s, (f->data[0] >> 4U) == 2U);
     if (s->started == 0U) {
         broken("frame_without_a_message", s);
         return;
@@ -338,6 +357,7 @@ static void wire_start(void) {
     }
     if (wire_owner >= 0) {
         wire_box = bxcan_model_tx_start(&side[wire_owner].hw);
+        wire_from = clock_ms;
     }
 }
 
@@ -873,6 +893,7 @@ static void report(void) {
     (void)printf("          %lu ISO-TP restarts, %lu cable pulls, %lu stalls\n", total.start_overs,
                  total.unplugs, total.stalls);
     (void)printf("  %lu clock wraps, %lu ms with both sides sending\n", total.wraps, total.both);
+    (void)printf("  %lu pauses between consecutive frames measured\n", total.pauses);
     (void)printf("  CL_OK, all frames acknowledged, but the program did not get the message:\n");
     for (unsigned w = 0; w < WHY_COUNT; w++) {
         (void)printf("    %6lu  %s\n", total.missing[w], why_text[w]);
@@ -887,7 +908,7 @@ static bool everything_happened(void) {
     bool all = total.clean_runs > 0U && total.ok > 0U && total.failed > 0U;
     all = all && total.wraps > 0U && total.both > 0U && total.errors > 0U && total.bus_offs > 0U;
     all = all && total.flushes > 0U && total.restarts > 0U && total.unplugs > 0U;
-    all = all && total.stalls > 0U && total.start_overs > 0U;
+    all = all && total.stalls > 0U && total.start_overs > 0U && total.pauses > 0U;
     for (unsigned w = 0; w < WHY_COUNT; w++) {
         all = all && total.missing[w] > 0U;
     }

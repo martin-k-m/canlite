@@ -74,6 +74,7 @@ MUTANTS = [
     ("restart-forgets-bus-off", D, "can->state = off ? BXCAN_REC_LISTEN : BXCAN_RUNNING;", "can->state = (off && 0) ? BXCAN_REC_LISTEN : BXCAN_RUNNING;"),
     ("stmin-from-queueing", L, "    if (l->cf_out) {\n        return true;\n    }\n", "    if (l->cf_out) {\n        return false;\n    }\n"),
     ("stmin-one-tick-short", L, "passed <= tp->tx_stmin_ms", "passed < tp->tx_stmin_ms"),
+    ("stmin-lost-behind-a-dead-go-on", L, "isotp_fc_due(l->tp, now_ms)", "l->tp->fc_pending"),
     ("isotp-ok-when-only-queued", L, "l->tp->tx_confirm = true;", "l->tp->tx_confirm = false;"),
     ("isotp-misses-a-short-bus-off", L, "} else if (dropped) {", "} else if (0) {"),
     ("isotp-frame-without-room-looks-sent", L, "== ISOTP_TX_WAIT_SENT && !message_waits(l) &&", "== ISOTP_TX_WAIT_SENT &&"),
@@ -112,6 +113,7 @@ ADVERSARY = [
     "isotp-frame-lost-when-full", "flush-not-counted", "restart-not-counted",
     "gap-ignored", "gap-of-a-full-ring-not-marked", "gap-of-a-restart-not-marked",
     "isotp-waiting-go-on-kept", "isotp-late-go-on-kept",
+    "stmin-from-queueing", "stmin-one-tick-short", "stmin-lost-behind-a-dead-go-on",
 ]
 ISOTP_MUTANTS = [
     ("too-long-message-keeps-the-old-reception", I, "            rx_abort(it, CL_ERR_OVERFLOW);\n        }\n        it->fc", "        }\n        it->fc"),
