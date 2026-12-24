@@ -38,7 +38,8 @@
 #define TIMEOUT_MS 100U
 #define GUARD 8U
 #define GUARD_BYTE 0xA5U
-#define MAX_REPORTS 20U
+#define REPORTS_PER_RULE 5U
+#define MAX_RULES 20U
 
 /* Why a message can be missing although its sender said CL_OK. */
 typedef enum {
@@ -123,6 +124,8 @@ static uint32_t seed;
 static uint32_t rng;
 static uint32_t clock_ms;
 static bool in_irq;
+static const char *rules[MAX_RULES]; /* the rules broken so far */
+static unsigned long times[MAX_RULES];
 static bool run_broken;
 static unsigned unplugged; /* ms until the cable is back */
 static int wire_owner;     /* node whose frame is on the wire, or -1 */
@@ -160,15 +163,22 @@ static side_t *peer_of(const side_t *s) {
 
 /* Only the first broken rule of a run is reported. The run then stops. */
 static void broken(const char *rule, const side_t *s) {
-    if (!run_broken) {
-        total.broken++;
-        if (total.broken <= MAX_REPORTS) {
-            (void)printf("FAIL %s: seed %lu, node %u, message %u, clock %lu\n", rule,
-                         (unsigned long)seed, number_of(s), s->started,
-                         (unsigned long)clock_ms);
-        }
+    if (run_broken) {
+        return;
     }
     run_broken = true;
+    total.broken++;
+    unsigned i = 0;
+    while (i < MAX_RULES - 1U && rules[i] != NULL && strcmp(rules[i], rule) != 0) {
+        i++;
+    }
+    rules[i] = rule;
+    times[i]++;
+    if (times[i] <= REPORTS_PER_RULE) {
+        (void)printf("FAIL %s: seed %lu, node %u, message %u, last result %s\n", rule,
+                     (unsigned long)seed, number_of(s), s->started,
+                     cl_status_str(isotp_tx_result(&s->tp)));
+    }
 }
 
 /* ---- what the messages look like ---- */
@@ -712,6 +722,7 @@ static void one_run(void) {
     for (unsigned n = 0; n < NODES; n++) {
         side[n].stalled = 0;
         side[n].irq_stalled = 0;
+        side[n].tp.cfg.block_size = 1; /* so that the smallest ring is large enough */
     }
     if (!settles()) {
         broken("hang", at_rest(&side[0]) ? &side[1] : &side[0]);
@@ -748,6 +759,9 @@ static void report(void) {
     (void)printf("  CL_OK, all frames acknowledged, but the program did not get the message:\n");
     for (unsigned w = 0; w < WHY_COUNT; w++) {
         (void)printf("    %6lu  %s\n", total.missing[w], why_text[w]);
+    }
+    for (unsigned i = 0; i < MAX_RULES && rules[i] != NULL; i++) {
+        (void)printf("  broken: %s in %lu runs\n", rules[i], times[i]);
     }
 }
 
