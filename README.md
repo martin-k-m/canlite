@@ -68,9 +68,9 @@ The software takes no time.
 arm-none-eabi-gcc (15:13.2.rel1-2) 13.2.1 20231009
    text    data     bss     dec     hex filename
    3972       0       4    3976     f88 parts/bxcan.o
-   1036       0       0    1036     40c parts/bxcan_isotp.o
-   1808       0       0    1808     710 parts/isotp.o
-  10800       0    9656   20456    4fe8 tester.elf
+   1040       0       0    1040     410 parts/bxcan_isotp.o
+   1856       0       0    1856     740 parts/isotp.o
+  10852       0    9656   20508    501c tester.elf
 ```
 
 In part 2, a failed frame costs its own length and 17 bits of error frame. That is a simple model. Node B reports a timeout about 100 ms later, because that is its ISO-TP time limit.
