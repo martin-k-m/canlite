@@ -145,9 +145,9 @@ typedef struct {
     bxcan_state_t state; /* main loop only */
     bool recover_asked;
     uint32_t since_ms; /* when the current state began */
-    /* Main loop only. Goes up by one each time accepted frames are thrown away: by bus-off,
-     * bxcan_tx_flush or bxcan_init. If it has not changed and bxcan_tx_has says no, then every
-     * frame with that identifier was acknowledged. */
+    /* Main loop only. Gets a new number at each bus-off, at each bxcan_init, and when
+     * bxcan_tx_flush throws at least one frame away. If it has not changed and bxcan_tx_has says
+     * no, then every frame with that identifier was acknowledged. */
     uint32_t tx_drops;
     cl_status_t drop_why; /* CL_ERR_BUS_OFF, or CL_ERR_NO_ACK for the other two */
     bxcan_ring_t rx;

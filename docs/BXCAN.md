@@ -53,22 +53,22 @@ What the tests in `tests/test_bxcan.c` show is less than the table. `test_shorte
 |---|---|
 | `CL_OK` | Every frame was acknowledged by at least one other node |
 | `CL_ERR_BUS_OFF` | Bus-off threw queued frames away, or the node was off the bus |
-| `CL_ERR_NO_ACK` | `bxcan_tx_flush` or `bxcan_init` threw frames away |
+| `CL_ERR_NO_ACK` | `bxcan_tx_flush` threw at least one frame away (of any id), or `bxcan_init` was called |
 | `CL_ERR_TIMEOUT` | No flow control came, or our frame waited and this node sent nothing for `timeout_ms`. Call `bxcan_tx_flush` before you go on |
 
 A send can end with other errors too, for example when the receiver has no room: see `include/canlite/isotp.h`.
 
-**How it works.** The driver counts in `tx_drops` each time it throws accepted frames away. The ISO-TP layer notes the count when a send starts. If the count changes, the send ends with an error. If the count is the same and no frame with our id is left in the driver, all frames were acknowledged.
+**How it works.** `tx_drops` gets a new number at each bus-off, at each `bxcan_init`, and when `bxcan_tx_flush` throws at least one frame away. The ISO-TP layer notes the number when a send starts. If the number changes, the send ends with an error. If the number is the same and no frame with our id is left in the driver, all frames were acknowledged.
 
 **Interrupt against main loop.**
 
 - The transmit interrupt can take a frame out at any moment. It either saw TXOK, or puts the frame back in the queue, or drops a frame that a flush had marked. "Is a frame of mine left?" is asked with interrupts off, so it never sees a frame half moved.
-- `tx_drops` is written and read by the main loop only, and it goes up before anything is dropped.
+- `tx_drops` is written and read by the main loop only, and it changes before a dropped frame is reported gone.
 - A short bus-off cannot be missed. ABOM is 0, so the controller stays bus-off until `bxcan_poll` (or `bxcan_init`) starts the recovery, and both count first. The error interrupt is not needed for this.
 
 **Assumed:** `bxcan_poll`, `bxcan_isotp_poll`, `bxcan_send`, `bxcan_tx_flush` and `bxcan_init` are all called from the main loop. Nothing else sends with the endpoint's id. The controller reports TXOK only for an acknowledged frame, and keeps bus-off while ABOM is 0, as the manual says. This was not seen on a chip.
 
-**An error can be too careful.** If all frames got through and a flush or a counted bus-off comes before the next `bxcan_isotp_poll`, the result is an error. So an error means "not known to have arrived". If you send again, the receiver may get the message twice.
+**An error can be too careful.** If all frames got through and bus-off comes before the next `bxcan_isotp_poll`, the result can be an error. A flush that throws away only other frames of this node also ends the send. So an error means "not known to have arrived". If you send again, the receiver may get the message twice.
 
 One test, `test_isotp_ok_only_if_all_frames_got_through`, puts failed frames, bus-off, recovery and flushes at random register accesses and counts the acknowledged frames by itself. In CI: 4,101 sends ended with `CL_OK`, all of them complete, and 1,296 ended with an error. 20 bus-offs came and went without the ISO-TP layer seeing them.
 

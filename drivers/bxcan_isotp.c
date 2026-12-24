@@ -64,6 +64,7 @@ static void fail_send(bxcan_isotp_t *l, cl_status_t why) {
     l->has_waiting = l->has_waiting && !message_waits(l);
     l->cf_out = false;
     l->gap_runs = false;
+    l->timing = false;
 }
 
 static bool is_bus_off(const bxcan_t *can) {
@@ -81,27 +82,34 @@ static void finish_if_sent(bxcan_isotp_t *l) {
     }
 }
 
-/* End a send that cannot succeed any more. */
+/* End a send that cannot succeed any more. Also give up on a frame that does not get out: while
+ * one waits, isotp_poll is not called and its own timeouts do not run. */
 static void check_send(bxcan_isotp_t *l, uint32_t now_ms) {
     const uint32_t tx_ok = bxcan_get_stats(l->can).tx_ok;
     const isotp_tx_state_t state = isotp_tx_state(l->tp);
+    const bool dropped = l->drops != l->can->tx_drops;
     if (state == ISOTP_TX_IDLE || state == ISOTP_TX_SEND_FIRST) {
         /* Nothing of a new message was handed out yet, so it starts with a clean sheet. */
         l->has_waiting = l->has_waiting && !message_waits(l);
         l->drops = l->can->tx_drops;
-        l->tx_ok = tx_ok;
-        l->moved_ms = now_ms;
-    }
-    if (state == ISOTP_TX_IDLE) {
+        l->timing = l->timing && !dropped;
+    } else if (dropped) {
+        fail_send(l, l->can->drop_why);
         return;
     }
-    if (l->drops != l->can->tx_drops) {
-        fail_send(l, l->can->drop_why);
-    } else if (tx_ok != l->tx_ok || (!message_waits(l) && !in_driver(l))) {
+    const bool blocked = l->has_waiting || (state != ISOTP_TX_IDLE && in_driver(l));
+    if (!blocked) {
+        l->timing = false;
+    } else if (!l->timing || tx_ok != l->tx_ok) {
+        l->timing = true;
         l->tx_ok = tx_ok;
         l->moved_ms = now_ms;
     } else if (now_ms - l->moved_ms > l->tp->cfg.timeout_ms) {
-        fail_send(l, CL_ERR_TIMEOUT);
+        l->has_waiting = false; /* a flow control this old is of no use either */
+        l->timing = false;
+        if (state != ISOTP_TX_IDLE) {
+            fail_send(l, CL_ERR_TIMEOUT);
+        }
     }
 }
 
@@ -141,5 +149,7 @@ cl_status_t bxcan_isotp_poll(bxcan_isotp_t *l, uint32_t now_ms) {
         }
         l->cf_out = l->cf_out || (l->waiting.data[0] >> 4U) == 2U;
     }
+    /* The send may have ended in isotp_poll. The next one gets its own time. */
+    l->timing = l->timing && (l->has_waiting || isotp_tx_state(l->tp) != ISOTP_TX_IDLE);
     return is_bus_off(l->can) ? CL_ERR_BUS_OFF : CL_OK;
 }

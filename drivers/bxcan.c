@@ -183,6 +183,10 @@ static bool cfg_ok(const bxcan_cfg_t *c) {
            timing_ok(&c->timing);
 }
 
+/* Gives every drop its own number, so that a restart cannot repeat an old one. Main loop only,
+ * shared by all controllers. */
+static uint32_t drop_serial;
+
 cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg) {
     if (can == NULL || cfg == NULL || !cfg_ok(cfg)) {
         return CL_ERR_ARG;
@@ -195,11 +199,8 @@ cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg) {
      * runs after the lock, finds nothing to do and returns. */
     const uint32_t irq = bxcan_irq_save();
     bxcan_wr(&r->IER, 0);
-    /* The one thing that survives a restart. On the first call it may be any number, which is
-     * fine: it is only compared with a later value of itself. */
-    const uint32_t drops = can->tx_drops;
     memset(can, 0, sizeof(*can));
-    can->tx_drops = drops + 1U;
+    can->tx_drops = ++drop_serial; /* *can may be uninitialised, so do not count in it */
     can->drop_why = CL_ERR_NO_ACK;
     can->cfg = c;
     can->rx.buf = c.rx_buf;
@@ -458,9 +459,12 @@ bool bxcan_tx_idle(const bxcan_t *can) {
 }
 
 static void drop_all(bxcan_t *can, cl_status_t why) {
-    can->tx_drops++;
-    can->drop_why = why;
     const uint32_t irq = bxcan_irq_save();
+    /* A flush that finds nothing does no harm. Bus-off does: we may have missed an answer. */
+    if (why == CL_ERR_BUS_OFF || tx_pending(can) != 0U) {
+        can->tx_drops = ++drop_serial;
+        can->drop_why = why;
+    }
     for (; can->queued > 0U; can->queued--) {
         bump(can, BXCAN_N_DISCARDED);
     }

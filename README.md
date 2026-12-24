@@ -243,7 +243,7 @@ How it works, step by step: [EXPLAIN.md](EXPLAIN.md#a-firmware-update-that-survi
 
 ## How it is checked
 
-These ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppcheck 2.19, except the unit tests and the mutation check, which are from 23 Dec. The line coverage figure was measured before the bus-off recovery code and has not been measured again. Details and exact numbers in [docs/QA.md](docs/QA.md).
+The unit test counts are from a CI run on 23 Dec 2026 (GitHub Actions, ubuntu-latest). The mutation check ran on 23 Dec on a laptop (Ubuntu in WSL2). The other rows ran there on 21 Dec with gcc 15.2, clang 21.1 and cppcheck 2.19. The line coverage figure was measured before the bus-off recovery code and has not been measured again. Details and exact numbers in [docs/QA.md](docs/QA.md).
 
 | Check | Command | Result |
 |---|---|---|

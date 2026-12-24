@@ -19,8 +19,9 @@ typedef struct {
     bool gap_runs; /* it was sent at gap_from; the receiver asked for a pause (STmin) */
     uint32_t gap_from;
     uint32_t drops;    /* can->tx_drops when the send began */
+    bool timing;       /* a frame waits to get out, and none has left since moved_ms */
     uint32_t tx_ok;    /* frames this node had sent at moved_ms */
-    uint32_t moved_ms; /* when a frame last left, or none was waiting */
+    uint32_t moved_ms; /* when that began */
 } bxcan_isotp_t;
 
 cl_status_t bxcan_isotp_init(bxcan_isotp_t *l, bxcan_t *can, isotp_t *tp, bxcan_other_fn on_other,
@@ -28,14 +29,14 @@ cl_status_t bxcan_isotp_init(bxcan_isotp_t *l, bxcan_t *can, isotp_t *tp, bxcan_
 
 /* Move what can be moved, then return. Call it often: every millisecond or after WFI.
  * CL_OK, or CL_ERR_BUS_OFF if the node is off the bus now. A message being received ends by
- * timeout.
+ * timeout, also when its flow control cannot get out.
  *
  * How a send ends. isotp_send() returning CL_OK only means "started". The send is over when
  * isotp_tx_state() is IDLE, and then isotp_tx_result() is:
  *   CL_OK           every frame was acknowledged by at least one node on the bus. That is not
  *                   yet the answer of the receiving program: ISO-TP has no such answer.
  *   CL_ERR_BUS_OFF  bus-off, also if it began and ended between two calls
- *   CL_ERR_NO_ACK   bxcan_tx_flush or bxcan_init threw frames away
+ *   CL_ERR_NO_ACK   bxcan_tx_flush threw frames away (of any id), or bxcan_init was called
  *   CL_ERR_TIMEOUT  no flow control, or frames were waiting and this node sent none for
  *                   timeout_ms. They are still queued: call bxcan_tx_flush before you go on.
  *   others          see isotp_tx_result
