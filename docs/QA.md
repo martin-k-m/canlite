@@ -1,13 +1,13 @@
 # QA log
 
-What was run, where, and what came out. Every number here was read off a real run on 21 and 22 Dec 2026, from a fresh `git clone` of this repository on a Windows laptop under WSL2 (Ubuntu, Linux kernel 6.18.58 WSL2). Tools: gcc 15.2.0, clang 21.1.8, clang-tidy 21.1, cppcheck 2.19.0, GNU make. Nothing was run on a microcontroller or on real CAN, I2C or SPI hardware.
+What was run, where, and what came out. Every number here was read off a real run. Rows marked "CI, 23 Dec" and the dated sections for 23 Dec come from the runs they name. The other rows of the table are from 21 and 22 Dec 2026, from a fresh `git clone` of this repository on a Windows laptop under WSL2 (Ubuntu, Linux kernel 6.18.58 WSL2). Tools: gcc 15.2.0, clang 21.1.8, clang-tidy 21.1, cppcheck 2.19.0, GNU make. Nothing was run on a microcontroller or on real CAN, I2C or SPI hardware.
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 114 tests, 43,060 checks, 0 failures |
+| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 158 tests, 134,096 checks, 0 failures (CI, 23 Dec) |
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
-| No heap in the library | `make nomalloc` | 11 objects, no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
+| No heap in the library | `make nomalloc` | 17 objects (CI, 23 Dec), no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
 | Line coverage by the unit tests | `make coverage` | 95.7% of 2,176 library lines (gcc and gcov; measured before the 23 Dec bus-off recovery code) |
 | Fuzz corpus replay | `make fuzz-replay` | 122 recorded files and 200,000 seeded inputs, sanitizers on, no property broken |
 | libFuzzer | `make fuzz FUZZ_SECONDS=45` | 1,621,601 inputs in 46 seconds, no crash, no property broken |
@@ -84,3 +84,14 @@ Laptop: Ubuntu (WSL2), gcc 15.2, Python 3.13.
 
 - `RTA_ERROR_SETS=2000 make rta-test`: 17 tests, 0 failures. 2,000 sets, 16,885 messages, 60,736 runs, no response above its bound with errors, all 16,885 messages seen above the error-free bound. Highest response seen: 100.0% of its bound (rounded).
 - With `+ lost` deleted from the busy period equation, one test fails (the second instance worked by hand). That deletion changes the busy period and the per-instance values, not the worst response in that case.
+
+## 23 December 2026: driver faults, edges and receive budget
+
+CI only (GitHub Actions, ubuntu-latest).
+
+- `make test`: 158 tests, 134,096 checks, 0 failures. `make nomalloc`, `make lint`: clean.
+- `make bxcan-test bxcan-mutants`: 44 tests, 91,036 checks, 0 failures; 50 of 50 planted bugs caught.
+- Found by the new tests, in the driver's ISO-TP layer: with block size 0, a sender that went bus-off kept handing out frames that the driver refused, and ended with `CL_OK`. A send waiting for flow control ran into its timeout instead of reporting bus-off. The failing tests were committed first (CI red), then the fix.
+- Found in the new analysis itself: the first version assumed a 44-bit data frame. The test against the frame encoder gave 45. Only a remote frame gets down to 44.
+- Bit timing: 8,064 clock, bit rate and sample point cases against a second search that tries every prescaler. No difference found.
+- Not run for this change: `make coverage`, `make mutation`, `make fuzz`, the vcan demo (no vcan on the runner).

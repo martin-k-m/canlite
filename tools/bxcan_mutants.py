@@ -71,6 +71,9 @@ MUTANTS = [
     ("restart-interrupts-left-on", D, "bxcan_irq_save();\n    bxcan_wr(&r->IER, 0);", "bxcan_irq_save();"),
     ("stmin-from-queueing", L, "    if (l->cf_out) {\n        return true;\n    }\n", "    if (l->cf_out) {\n        return false;\n    }\n"),
     ("stmin-one-tick-short", L, "passed <= tp->tx_stmin_ms", "passed < tp->tx_stmin_ms"),
+    ("isotp-goes-on-after-bus-off", L, "isotp_tx_state(l->tp) != ISOTP_TX_IDLE && is_bus_off(l->can)",
+     "isotp_tx_state(l->tp) != ISOTP_TX_IDLE && is_bus_off(l->can) && 0"),
+    ("isotp-dropped-frame-counts-as-sent", L, "                fail_send(l, st);\n", "                (void)0;\n"),
     ("isotp-frame-lost-when-full", L, "        if (st == CL_ERR_BUSY) {", "        if (st == CL_ERR_BUSY && 0) {"),
 ]
 

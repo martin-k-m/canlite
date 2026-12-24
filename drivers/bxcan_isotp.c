@@ -48,12 +48,29 @@ static bool must_pause(bxcan_isotp_t *l) {
     return l->gap_runs;
 }
 
+/* A frame of the message being sent is lost. Do not go on, and do not report success. */
+static void fail_send(bxcan_isotp_t *l, cl_status_t why) {
+    isotp_tx_fail(l->tp, why);
+    l->has_waiting = false;
+    l->cf_out = false;
+    l->gap_runs = false;
+}
+
+static bool is_bus_off(const bxcan_t *can) {
+    return can->state != BXCAN_OFF && (can->state != BXCAN_RUNNING || bxcan_errors(can).bus_off);
+}
+
 cl_status_t bxcan_isotp_poll(bxcan_isotp_t *l, uint32_t now_ms) {
     can_frame_t f;
     for (unsigned i = 0; i < MAX_RX_PER_POLL && bxcan_recv(l->can, &f) == CL_OK; i++) {
         if (isotp_on_frame(l->tp, &f, now_ms) == CL_AGAIN && l->on_other != NULL) {
             l->on_other(l->ctx, &f);
         }
+    }
+    /* Bus-off throws away the queued frames, so a send that is still running has a hole. */
+    if (isotp_tx_state(l->tp) != ISOTP_TX_IDLE && is_bus_off(l->can)) {
+        fail_send(l, CL_ERR_BUS_OFF);
+        return CL_ERR_BUS_OFF;
     }
     for (unsigned i = 0; i < MAX_TX_PER_POLL; i++) {
         /* isotp_poll hands out each frame once. If the driver is full, keep the frame. */
@@ -73,6 +90,9 @@ cl_status_t bxcan_isotp_poll(bxcan_isotp_t *l, uint32_t now_ms) {
         }
         l->has_waiting = false;
         if (st != CL_OK) {
+            if ((l->waiting.data[0] >> 4U) != 3U) { /* a lost flow control is not our send */
+                fail_send(l, st);
+            }
             return st;
         }
         l->cf_out = l->cf_out || (l->waiting.data[0] >> 4U) == 2U;

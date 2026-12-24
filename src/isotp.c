@@ -115,6 +115,13 @@ cl_status_t isotp_send(isotp_t *it, const uint8_t *data, size_t len, uint32_t no
     return CL_OK;
 }
 
+void isotp_tx_fail(isotp_t *it, cl_status_t why) {
+    if (it != NULL) {
+        it->tx_state = ISOTP_TX_IDLE;
+        it->tx_result = why;
+    }
+}
+
 isotp_tx_state_t isotp_tx_state(const isotp_t *it) {
     return it->tx_state;
 }

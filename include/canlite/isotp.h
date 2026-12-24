@@ -103,8 +103,13 @@ cl_status_t isotp_poll(isotp_t *it, uint32_t now_ms, can_frame_t *out);
 
 isotp_tx_state_t isotp_tx_state(const isotp_t *it);
 /* Outcome of the last send: CL_OK, CL_ERR_TIMEOUT, CL_ERR_OVERFLOW, CL_ERR_BUSY (too
- * many WAITs) or CL_ERR_FORM. Meaningful once the state is IDLE. */
+ * many WAITs), CL_ERR_FORM, or what isotp_tx_fail was given. Meaningful once the state is
+ * IDLE. */
 cl_status_t isotp_tx_result(const isotp_t *it);
+
+/* The layer below could not send a frame of this message. Ends the send with result `why`,
+ * also if the last frame was already handed out. */
+void isotp_tx_fail(isotp_t *it, cl_status_t why);
 
 /* A finished message. CL_OK fills *data and *len (a view into rx_buf, valid until
  * isotp_rx_release). CL_AGAIN if none. */
