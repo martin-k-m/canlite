@@ -11,6 +11,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y cppcheck clang clang-tidy clang-format iproute2
       - name: Unit tests with sanitizers
         run: make test
+      - name: The demo, with only make and gcc
+        run: make demo
       - name: No heap in the library
         run: make nomalloc
       - name: Fuzz corpus and seeded inputs
@@ -78,6 +80,8 @@ jobs:
         run: make bxcan-regs-check
       - name: Flash, RAM and stack frames of the STM32F446 build
         run: make bxcan-size
+      - name: The demo, with the flash and RAM table
+        run: make demo
       - name: Driver tests, then the same with planted bugs
         run: make bxcan-test bxcan-mutants
       - name: Receive ring under ThreadSanitizer

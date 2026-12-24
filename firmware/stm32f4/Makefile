@@ -37,4 +37,12 @@ sizes: $(OUT)/tester.elf
 	@echo "stack frame of each function (bytes, kind, name), without what it calls:"
 	@cat $(OUT)/parts/*.su | awk '{n = split($$1, p, ":"); print $$2, $$3, p[1] ":" p[n]}' | sort -rn
 
-.PHONY: all sizes
+# Only the size table, for make demo.
+demo-size: $(OUT)/tester.elf
+	@mkdir -p $(OUT)/parts
+	@$(CROSS)gcc --version | head -1
+	@for f in $(PARTS); do \
+	  $(CROSS)gcc $(CFLAGS) $(INC) -c $$f -o $(OUT)/parts/$$(basename $$f .c).o || exit 1; done
+	@cd $(OUT) && $(CROSS)size parts/bxcan.o parts/bxcan_isotp.o parts/isotp.o tester.elf
+
+.PHONY: all sizes demo-size
