@@ -1788,6 +1788,7 @@ static void test_isotp_lost_frame_ends_the_reception(void) {
             feed_nb(0x10, 125, 0xBB);
             (void)serve(&nb);
             CHECK(bxcan_get_stats(&nb.can).rx_ring_full == 1);
+            CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
         } else if (how == 1U) { /* the FIFO is full: a later frame replaces ours */
             for (unsigned i = 0; i < 3U; i++) {
                 (void)bxcan_model_rx(&nb.hw, &other);
@@ -1814,7 +1815,7 @@ static void test_isotp_lost_frame_ends_the_reception(void) {
         }
         feed_nb(0x21, 0xBB, 0xBB);
         (void)serve(&nb);
-        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == ((how == 4U) ? CL_ERR_BUS_OFF : CL_OK));
         const uint8_t *got = NULL;
         size_t len = 0;
         CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_AGAIN);
