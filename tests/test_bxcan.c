@@ -1650,6 +1650,72 @@ static void test_isotp_slow_bus_does_not_time_out(void) {
     CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_OK && len == sizeof(msg));
 }
 
+/* A flow control for an incoming message has no room in the driver, and no frame gets out. The
+ * send and the receive must both end by timeout. */
+static void test_isotp_blocked_flow_control_times_out(void) {
+    static const uint8_t msg[20] = {1, 2, 3};
+    can_frame_t first = frame(0x7E8, 0, 8, 0);
+    first.data[0] = 0x10;
+    first.data[1] = 20;
+    can_frame_t go_on = frame(0x7E8, 0, 8, 0);
+    memset(go_on.data, 0, sizeof(go_on.data));
+    go_on.data[0] = 0x30;
+    for (unsigned stage = 0; stage < 3U; stage++) {
+        both_endpoints();
+        if (stage > 0U) {
+            CHECK(isotp_send(&ea.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+            CHECK(bxcan_isotp_poll(&ea.link, clock_ms) == CL_OK);
+        }
+        if (stage == 2U) {
+            CHECK(send_one(&na).id == 0x7E0); /* our first frame got out */
+            CHECK(bxcan_model_rx(&na.hw, &go_on));
+        }
+        uint32_t id = 0x100;
+        while (send_id(&na, id, 0) == CL_OK) {
+            id++;
+        }
+        CHECK(bxcan_model_rx(&na.hw, &first));
+        (void)serve(&na);
+        CHECK(bxcan_isotp_poll(&ea.link, clock_ms) == CL_OK);
+        REQUIRE(ea.link.has_waiting && ea.link.waiting.data[0] == 0x30U);
+        if (stage == 0U) {
+            CHECK(isotp_send(&ea.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+        }
+        run_ms(90, false);
+        CHECK(isotp_tx_state(&ea.tp) != ISOTP_TX_IDLE);
+        CHECK(isotp_rx_state(&ea.tp) == ISOTP_RX_WAIT_CF);
+        run_ms(30, false);
+        CHECK(send_ended(CL_ERR_TIMEOUT));
+        CHECK(isotp_rx_state(&ea.tp) == ISOTP_RX_IDLE);
+        CHECK(isotp_rx_error(&ea.tp) == CL_ERR_TIMEOUT);
+        CHECK(!ea.link.has_waiting);
+        bxcan_tx_flush(&na.can);
+        (void)serve(&na);
+        next_message_works();
+    }
+}
+
+/* A flush that finds nothing to throw away does no harm to a send. */
+static void test_isotp_empty_flush_is_harmless(void) {
+    static const uint8_t msg[62] = {1, 2, 3};
+    for (unsigned stage = 0; stage < 2U; stage++) {
+        both_endpoints();
+        eb.tp.cfg.stmin = 5;
+        CHECK(isotp_send(&ea.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+        const isotp_tx_state_t want = (stage == 0U) ? ISOTP_TX_WAIT_FC : ISOTP_TX_SEND_CF;
+        for (unsigned i = 0; i < 10U && isotp_tx_state(&ea.tp) != want; i++) {
+            run_ms(1, true);
+        }
+        REQUIRE(isotp_tx_state(&ea.tp) == want && bxcan_tx_idle(&na.can));
+        bxcan_tx_flush(&na.can);
+        run_ms(100, true);
+        CHECK(send_ended(CL_OK));
+        const uint8_t *got = NULL;
+        size_t len = 0;
+        CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_OK && len == sizeof(msg));
+    }
+}
+
 /* Random faults at any register access: frames that fail, bus-off, recovery, flushes. ISO-TP is
  * polled six times less often than the driver, so some bus-offs come and go unseen. The test
  * counts acknowledged frames on the wire by itself and compares when a send claims CL_OK. */
@@ -1897,6 +1963,8 @@ void run_bxcan_tests(void) {
     RUN(test_isotp_driver_restart_ends_the_send);
     RUN(test_isotp_send_ends_when_nobody_answers);
     RUN(test_isotp_slow_bus_does_not_time_out);
+    RUN(test_isotp_blocked_flow_control_times_out);
+    RUN(test_isotp_empty_flush_is_harmless);
     RUN(test_isotp_ok_only_if_all_frames_got_through);
     RUN(test_shortest_frame_is_44_bits);
     RUN(test_rx_budget_of_the_main_loop);
