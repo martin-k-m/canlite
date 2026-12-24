@@ -194,7 +194,7 @@ Not covered: error rates, CAN-FD, remote frames, real controllers. See [docs/LIM
 
 ## Firmware update that survives power loss
 
-A bootloader for the emulated Cortex-M3 receives a new image of the FreeRTOS firmware over ISO-TP on CAN. It writes the image to the slot that is not in use, reads it back, checks header, size, version and CRC-32, and only then switches. The new firmware must confirm that it works (a temperature has travelled from the sensor over I2C and CAN). If it does not confirm in three starts, the bootloader goes back to the old one.
+A bootloader for the emulated Cortex-M3 receives a new image of the FreeRTOS firmware over ISO-TP. In QEMU the CAN frames travel as text over a UART; it is not an STM32F4 bootloader and is not joined to the bxCAN driver. It writes the image to the slot that is not in use, reads it back, checks header, size, version and CRC-32, and only then switches. The new firmware must confirm that it works (a temperature has travelled from the sensor over I2C and CAN). If it does not confirm in three starts, the bootloader goes back to the old one.
 
 **This is an emulator and a flash model, not a chip. The CRC finds damage; it is not a signature, so nothing here stops someone from installing their own firmware.** This machine has no CAN controller, so in QEMU the CAN frames travel as text over a UART.
 
