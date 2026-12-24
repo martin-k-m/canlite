@@ -2,7 +2,7 @@
 
 ## In two minutes
 
-CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN controller and a firmware update core. **None of it has run on a board.** The numbers below are from CI on 23 December 2026.
+CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN controller and a firmware update core. **None of it has run on a board.** The numbers below are from CI on 23 and 24 December 2026.
 
 | Result | Command |
 |---|---|
@@ -244,7 +244,7 @@ How it works, step by step: [EXPLAIN.md](EXPLAIN.md#a-firmware-update-that-survi
 
 ## How it is checked
 
-The unit test counts are from a CI run on 23 Dec 2026 (GitHub Actions, ubuntu-latest). The mutation check ran on 23 Dec on a laptop (Ubuntu in WSL2). The other rows ran there on 21 Dec with gcc 15.2, clang 21.1 and cppcheck 2.19. The line coverage figure was measured before the bus-off recovery code and has not been measured again. Details and exact numbers in [docs/QA.md](docs/QA.md).
+The unit test counts are from a CI run on 24 Dec 2026 (GitHub Actions, ubuntu-latest). The mutation check ran on 23 Dec on a laptop (Ubuntu in WSL2). The other rows ran there on 21 Dec with gcc 15.2, clang 21.1 and cppcheck 2.19. The line coverage figure was measured before the bus-off recovery code and has not been measured again. Details and exact numbers in [docs/QA.md](docs/QA.md).
 
 | Check | Command | Result |
 |---|---|---|

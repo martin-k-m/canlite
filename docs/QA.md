@@ -120,11 +120,11 @@ CI only (GitHub Actions, dates in UTC). Two nodes on the fake controller. Nothin
 - Last run: 100,000 seeds, no rule broken, no sanitizer finding. 9,133,114 sends: 3,361,074 ended with `CL_OK`, 5,772,040 with an error. 11,943,120 frame errors, 488,699 bus-offs, 400,488 driver restarts, 33,016 clock wraps.
 - An earlier version with fewer kinds of faults ran 200,000 seeds, also with no rule broken.
 - **`CL_OK` held:** no send ended with `CL_OK` before each of its frames was acknowledged, once and in order. That was also so before the fixes below.
-- **`CL_OK` does not mean delivered:** in 430,340 of those sends the other program did not get the message. Each time one of seven known reasons had happened, most often a full ring or FIFO (238,168) or a last message that was not taken yet (111,853). The faults are far more frequent here than on a real bus, so this is no rate to expect.
+- **`CL_OK` does not mean delivered:** in 430,300 of those sends the other program did not get the message. Each time one of seven known reasons had happened, most often a full ring or FIFO (238,168) or a last message that was not taken yet (111,853). The faults are far more frequent here than on a real bus, so this is no rate to expect.
 - `make test`: 179 tests, 624,931 checks, 0 failures. `make bxcan-test bxcan-mutants`: 61 tests, 581,807 checks, 0 failures; 71 of 71 planted bugs caught.
 - `make isotp-adversary-mutants`: 33 of 33 planted bugs caught. Three more planted bugs were not found in 20,000 random runs. They are about where a gap is marked, and only the written tests in `tests/test_bxcan.c` find them. So "no rule broken" does not mean "no bug".
 
-**Three bugs found on the receiving side, all fixed.** Before the fixes, 2,938 of 20,000 runs broke a rule, and 87 of them handed the program a wrong message.
+**Three bugs found on the receiving side, all fixed.** Before the fixes, 2,938 of 20,000 runs broke a rule (one of them a false alarm), and 87 of them handed the program a wrong message.
 
 1. A message too long for the buffer did not end the reception before it. Its data could be glued to the old message.
 2. "Go on" was sent for a reception that had already ended. The sender then sent the whole message to nobody.
@@ -132,6 +132,6 @@ CI only (GitHub Actions, dates in UTC). Two nodes on the fake controller. Nothin
 
 Written tests for each went in before the fix and failed in CI. The first fix for number 3 was wrong: it noticed that a frame was lost but not where, and 58 of 20,000 runs still gave wrong data. Now the driver marks the frame behind the gap.
 
-The harness had mistakes too: seven times a rule was wrong or too strict and had to be corrected, for example for a single frame that CAN repeats, or a flush that also throws away the flow control for the other node.
+The harness had mistakes too: several rules were wrong or too strict at first and had to be corrected, for example for a single frame that CAN repeats, or a flush that also throws away the flow control for the other node.
 
 Not covered: real timing and a real bus, more than two ISO-TP nodes, 29-bit identifiers, CAN-FD, the WAIT flow control, a node that misses frames which another node acknowledges without noticing it itself. `make coverage`, `make mutation`, `make fuzz` and the vcan demo were not run for this change.
