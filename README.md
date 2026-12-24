@@ -16,6 +16,65 @@ One bug the tests found: after bus-off, an ISO-TP send could end as success alth
 
 **Simulated:** the bus, the CAN controller, the flash chip and the boards. **Not done:** real hardware, real bus timing, interrupt latency, CAN-FD on the STM32 (the chip has none). See [docs/LIMITS.md](docs/LIMITS.md).
 
+## Try it
+
+One command runs two nodes (driver and ISO-TP) on the fake controller: transfers, a bus-off with recovery, and bus load. It needs only `make` and `gcc`. With `arm-none-eabi-gcc` it also prints flash and RAM for the STM32F446.
+
+```sh
+make demo
+```
+
+The output below is copied from CI (24 Dec 2026). **The times are computed from the bit counts of the frames, in simulated bus time. They are not measured on a wire.** The software takes no time in this model, so real numbers would be worse.
+
+```
+Two bxCAN driver nodes on a fake controller. No board, no wire.
+Times are simulated bus time, computed from bit counts.
+The software takes no time.
+
+1. ISO-TP transfers, node A to node B (block size 0, STmin 0)
+
+   bit rate   bytes    latency us    payload kbit/s
+       125k       7          1016             55.1
+       125k      62          9464             52.4
+       125k     500         68088             58.7
+       125k    4095        546792             59.9
+       500k       7           254            220.4
+       500k      62          2366            209.6
+       500k     500         17022            234.9
+       500k    4095        136698            239.6
+      1000k       7           127            440.9
+      1000k      62          1183            419.2
+      1000k     500          8511            469.9
+      1000k    4095         68349            479.3
+
+2. Bus-off in the middle of a 500 byte message, 500k
+
+       4668 us  every frame of node A now fails
+      12924 us  node A is bus-off (TEC above 255)
+      12946 us  node A, the send: CL_ERR_BUS_OFF
+      15850 us  node A is back, 2926 us after bus-off
+     105038 us  node B, the half message: CL_ERR_TIMEOUT
+     122060 us  sent again: 500 bytes arrived in 17022 us, CL_OK
+
+3. Bus load: one 62 byte message every 100 ms, for 1 s
+
+   bit rate   bus load
+       125k       9.3 %
+       500k       2.3 %
+      1000k       1.1 %
+
+4. Flash and RAM, STM32F446 build (nothing runs on a chip)
+
+arm-none-eabi-gcc (15:13.2.rel1-2) 13.2.1 20231009
+   text    data     bss     dec     hex filename
+   3972       0       4    3976     f88 parts/bxcan.o
+   1036       0       0    1036     40c parts/bxcan_isotp.o
+   1808       0       0    1808     710 parts/isotp.o
+  10800       0    9656   20456    4fe8 tester.elf
+```
+
+In part 2, a failed frame costs its own length and 17 bits of error frame. That is a simple model. Node B reports a timeout about 100 ms later, because that is its ISO-TP time limit.
+
 ## The longer version
 
 A small C library for CAN, CAN-FD style frames, ISO-TP, I2C and SPI, written the way firmware is written, with simulated buses to test it on.
@@ -49,7 +108,7 @@ Both run on simulated buses and logs, not on hardware.
 
 Firmware rules the code follows: no `malloc` anywhere in the library (checked by `make nomalloc`), fixed buffers owned by the caller, explicit state machines (one enum value per thing a machine can wait for), a status code from every function that can fail, bounded retries and waits, and a small HAL (`include/canlite/hal.h`) between the drivers and the bus.
 
-## Try it: five commands
+## Five more commands
 
 You need `make`, `gcc` and Linux (the vcan step needs a kernel with the `vcan` module; it skips itself otherwise).
 
