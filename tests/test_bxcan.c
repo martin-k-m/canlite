@@ -1716,6 +1716,87 @@ static void test_isotp_empty_flush_is_harmless(void) {
     }
 }
 
+static void feed_nb(uint8_t pci, uint8_t second, uint8_t fill) {
+    can_frame_t f = frame(0x7E0, 0, 8, 0);
+    memset(f.data, fill, sizeof(f.data));
+    f.data[0] = pci;
+    f.data[1] = second;
+    (void)bxcan_model_rx(&nb.hw, &f);
+}
+
+/* The flow control waits for room in the driver. Meanwhile its reception ends. */
+static void test_isotp_waiting_go_on_is_dropped(void) {
+    both_endpoints();
+    for (uint32_t i = 0; i < TX_CAP; i++) {
+        CHECK(send_id(&nb, 0x100U + i, 0) == CL_OK);
+    }
+    feed_nb(0x10, 100, 0xAA);
+    (void)serve(&nb);
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    REQUIRE(eb.link.has_waiting);
+    feed_nb(0x03, 0xBB, 0xBB); /* a single frame takes the place of the long message */
+    (void)serve(&nb);
+    unsigned flow_controls = 0;
+    for (unsigned i = 0; i < TX_CAP + 4U; i++) {
+        flow_controls += (send_one(&nb).id == 0x7E8U) ? 1U : 0U;
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    }
+    CHECK(flow_controls == 0U);
+    CHECK(isotp_rx_state(&eb.tp) == ISOTP_RX_READY);
+}
+
+/* The receiver has 118 of 125 bytes. The sender gives up and starts another message, whose first
+ * frame the receiver loses. The next frame has the sequence number that was due. ISO-TP cannot
+ * tell, but the driver knows that something is missing. */
+static void test_isotp_lost_frame_ends_the_reception(void) {
+    for (unsigned how = 0; how < 4U; how++) {
+        both_endpoints();
+        feed_nb(0x10, 125, 0xAA);
+        for (unsigned k = 1; k <= 16U; k++) {
+            (void)serve(&nb);
+            CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+            feed_nb((uint8_t)(0x20U + k % 16U), 0xAA, 0xAA);
+        }
+        (void)serve(&nb);
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        CHECK(send_one(&nb).id == 0x7E8);
+        REQUIRE(isotp_rx_state(&eb.tp) == ISOTP_RX_WAIT_CF);
+
+        const can_frame_t other = frame(0x111, 0, 1, 0);
+        if (how == 0U) { /* the ring is full */
+            for (unsigned i = 0; i < RX_CAP; i++) {
+                (void)bxcan_model_rx(&nb.hw, &other);
+                (void)serve(&nb);
+            }
+            feed_nb(0x10, 125, 0xBB);
+            (void)serve(&nb);
+            CHECK(bxcan_get_stats(&nb.can).rx_ring_full == 1);
+        } else if (how == 1U) { /* the FIFO is full: a later frame replaces ours */
+            for (unsigned i = 0; i < 3U; i++) {
+                (void)bxcan_model_rx(&nb.hw, &other);
+            }
+            feed_nb(0x10, 125, 0xBB);
+            (void)bxcan_model_rx(&nb.hw, &other);
+            (void)serve(&nb);
+            CHECK(bxcan_get_stats(&nb.can).rx_overruns == 1);
+        } else if (how == 2U) { /* a restart empties the ring */
+            feed_nb(0x10, 125, 0xBB);
+            (void)serve(&nb);
+            CHECK(bxcan_init(&nb.can, &nb.cfg) == CL_OK);
+        } else { /* off the bus, and another node acknowledges */
+            bus_off_and_back(&nb);
+        }
+        feed_nb(0x21, 0xBB, 0xBB);
+        (void)serve(&nb);
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        const uint8_t *got = NULL;
+        size_t len = 0;
+        CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_AGAIN);
+        CHECK(isotp_rx_error(&eb.tp) == CL_ERR_SEQ);
+        next_message_works();
+    }
+}
+
 /* Random faults at any register access: frames that fail, bus-off, recovery, flushes. ISO-TP is
  * polled six times less often than the driver, so some bus-offs come and go unseen. The test
  * counts acknowledged frames on the wire by itself and compares when a send claims CL_OK. */
@@ -1965,6 +2046,8 @@ void run_bxcan_tests(void) {
     RUN(test_isotp_slow_bus_does_not_time_out);
     RUN(test_isotp_blocked_flow_control_times_out);
     RUN(test_isotp_empty_flush_is_harmless);
+    RUN(test_isotp_waiting_go_on_is_dropped);
+    RUN(test_isotp_lost_frame_ends_the_reception);
     RUN(test_isotp_ok_only_if_all_frames_got_through);
     RUN(test_shortest_frame_is_44_bits);
     RUN(test_rx_budget_of_the_main_loop);
