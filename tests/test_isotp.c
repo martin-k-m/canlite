@@ -421,6 +421,32 @@ static void test_receive_buffer_busy(void) {
     CHECK(n == 5);
 }
 
+/* A message that fits in a single frame must not come as a first frame. */
+static void test_first_frame_too_short_is_ignored(void) {
+    static const struct {
+        uint8_t frame_len;
+        uint8_t total;
+        bool good;
+    } cases[] = {{8, 7, false}, {8, 8, true}, {64, 62, false}, {64, 63, true}};
+    for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+        isotp_t it;
+        uint8_t buf[100];
+        const isotp_cfg_t c = cfg_for(1, 2, cases[k].frame_len);
+        REQUIRE(isotp_init(&it, &c, buf, sizeof(buf)) == CL_OK);
+        can_frame_t f;
+        memset(&f, 0, sizeof(f));
+        f.id = 2;
+        f.flags = (cases[k].frame_len > 8U) ? CAN_FLAG_FD : 0U;
+        f.len = cases[k].frame_len;
+        f.data[0] = 0x10;
+        f.data[1] = cases[k].total;
+        CHECK(isotp_on_frame(&it, &f, 0) == CL_OK);
+        CHECK(isotp_rx_state(&it) == (cases[k].good ? ISOTP_RX_WAIT_CF : ISOTP_RX_IDLE));
+        CHECK(it.rx_ignored == (cases[k].good ? 0U : 1U));
+        CHECK(isotp_poll(&it, 0, &f) == (cases[k].good ? CL_OK : CL_AGAIN)); /* flow control */
+    }
+}
+
 static void test_argument_checks(void) {
     isotp_t it;
     uint8_t buf[8];
@@ -743,6 +769,7 @@ void run_isotp_tests(void) {
     RUN(test_timeouts);
     RUN(test_wrong_sequence_number);
     RUN(test_receive_buffer_busy);
+    RUN(test_first_frame_too_short_is_ignored);
     RUN(test_argument_checks);
     RUN(test_random_frames_are_survivable);
     RUN(test_confirmed_send);
