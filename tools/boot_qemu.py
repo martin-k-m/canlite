@@ -31,6 +31,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import time_limit
 from boot_image import make_image
 
 SECTOR, SLOT_SIZE, PAGE = 0x1000, 0x20000, 256
@@ -72,14 +73,19 @@ class Device:
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=self.errors)
         self.text, self.seen, self.can_in = "", 0, b""
+        time_limit.running.add(self)
         if link:
             self.can = socket.socket(socket.AF_UNIX)
+            self.can.settimeout(30)  # a machine that stops reading must not hang the test
             for _ in range(500):
                 try:
                     self.can.connect(path)
                     break
                 except OSError:
                     time.sleep(0.01)
+            else:
+                self.__exit__()
+                raise AssertionError("QEMU did not open its CAN socket: " + self.text[-400:])
 
     def __enter__(self):
         return self
@@ -87,12 +93,21 @@ class Device:
     def __exit__(self, *exc):
         self.proc.kill()  # SIGKILL: QEMU gets no chance to tidy up
         self.proc.wait()
+        time_limit.running.discard(self)
         self.proc.stdin.close()
         self.proc.stdout.close()
         self.errors.close()
         if self.can:
             self.can.close()
         self.dir.cleanup()
+
+    def said(self):
+        """All output, also what nobody has read yet. Only after QEMU was killed."""
+        try:
+            rest = os.read(self.proc.stdout.fileno(), 65536).decode("ascii", "replace")
+        except (OSError, ValueError):  # another thread is closing this machine
+            rest = ""
+        return self.text + rest
 
     def pump(self, timeout):
         """Read whatever arrives within the timeout, on either UART."""
@@ -380,7 +395,9 @@ def main():
     p.add_argument("--random-kills", type=int, default=0)
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--out", help="write the results as JSON")
+    p.add_argument("--limit", type=int, default=3600, help="seconds for the whole run")
     args = p.parse_args()
+    time_limit.start(args.limit)
     b = Bench(args)
     failed = 0
 
