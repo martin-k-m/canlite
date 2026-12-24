@@ -64,7 +64,7 @@ static void can_put_char(uint8_t c) {
 
 static void can_put_hex(uint32_t v, unsigned digits) {
     while (digits-- > 0U) {
-        can_put_char((uint8_t)"0123456789ABCDEF"[(v >> (4U * digits)) & 0xFU]);
+        can_put_char((uint8_t)("0123456789ABCDEF"[(v >> (4U * digits)) & 0xFU]));
     }
 }
 

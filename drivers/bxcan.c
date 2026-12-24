@@ -107,7 +107,7 @@ static bool filter_ok(const bxcan_filter_t *f) {
         return true;
     }
     return (f->kind == BXCAN_FILTER_MASK || f->kind == BXCAN_FILTER_PAIR) &&
-           (f->flags & (uint8_t)~(CAN_FLAG_EXT | CAN_FLAG_RTR)) == 0U &&
+           (f->flags & (uint8_t)(~(CAN_FLAG_EXT | CAN_FLAG_RTR))) == 0U &&
            f->id_a <= id_max(f->flags) && f->mask_or_id_b <= id_max(f->flags);
 }
 
@@ -423,7 +423,7 @@ cl_status_t bxcan_send(bxcan_t *can, const can_frame_t *f) {
     if (can == NULL || f == NULL) {
         return CL_ERR_ARG;
     }
-    if ((f->flags & (uint8_t)~(CAN_FLAG_EXT | CAN_FLAG_RTR)) != 0U ||
+    if ((f->flags & (uint8_t)(~(CAN_FLAG_EXT | CAN_FLAG_RTR))) != 0U ||
         f->len > CAN_MAX_DATA_CLASSIC || f->id > id_max(f->flags)) {
         return CL_ERR_RANGE;
     }
