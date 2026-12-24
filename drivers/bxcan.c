@@ -183,6 +183,15 @@ static bool cfg_ok(const bxcan_cfg_t *c) {
            timing_ok(&c->timing);
 }
 
+/* Frames are missing in front of, between or right behind those in the FIFO now. Mark them, and the
+ * one after them if the gap is still open. It may mark one frame too many, never one too few. Call
+ * it from an interrupt, or with interrupts off. */
+static void mark_gap(bxcan_t *can, bool open) {
+    const uint32_t held = bxcan_rd(&can->cfg.regs->RF0R) & BXCAN_RFR_FMP;
+    const uint8_t n = (uint8_t)(held + (open ? 1U : 0U));
+    can->rx_gap = (n > can->rx_gap) ? n : can->rx_gap;
+}
+
 /* Gives every drop its own number, so that a restart cannot repeat an old one. Main loop only,
  * shared by all controllers. */
 static uint32_t drop_serial;
@@ -202,7 +211,6 @@ cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg) {
     memset(can, 0, sizeof(*can));
     can->tx_drops = ++drop_serial; /* *can may be uninitialised, so do not count in it */
     can->drop_why = CL_ERR_NO_ACK;
-    can->started = can->tx_drops;
     can->cfg = c;
     can->rx.buf = c.rx_buf;
     can->rx.mask = (uint32_t)c.rx_cap - 1U;
@@ -232,6 +240,8 @@ cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg) {
         return CL_ERR_DEVICE;
     }
     write_filters(&c);
+    /* Now nothing arrives. The FIFO may hold frames from before, and the ring was emptied. */
+    mark_gap(can, true);
     bxcan_wr(&r->TSR, BXCAN_TSR_RQCP(0U) | BXCAN_TSR_RQCP(1U) | BXCAN_TSR_RQCP(2U));
     bxcan_wr(&r->RF0R, BXCAN_RFR_FULL | BXCAN_RFR_FOVR);
     bxcan_wr(&r->MSR, BXCAN_MSR_ERRI | BXCAN_MSR_WKUI | BXCAN_MSR_SLAKI);
@@ -518,6 +528,7 @@ void bxcan_irq_rx0(bxcan_t *can) {
         const uint32_t rfr = bxcan_rd(&r->RF0R);
         if ((rfr & BXCAN_RFR_FOVR) != 0U) {
             bump(can, BXCAN_N_OVERRUN);
+            mark_gap(can, false); /* one of those in the FIFO took the place of a lost one */
             bxcan_wr(&r->RF0R, BXCAN_RFR_FOVR);
         }
         if ((rfr & BXCAN_RFR_FMP) == 0U || (rfr & BXCAN_RFR_RFOM) != 0U) {
@@ -525,7 +536,13 @@ void bxcan_irq_rx0(bxcan_t *can) {
         }
         bxcan_msg_t m;
         read_mailbox(&r->RX[0], &m);
-        bump(can, bxcan_ring_push(&can->rx, &m) ? BXCAN_N_RX : BXCAN_N_RING_FULL);
+        m.after_gap = can->rx_gap > 0U;
+        can->rx_gap -= m.after_gap ? 1U : 0U;
+        const bool stored = bxcan_ring_push(&can->rx, &m);
+        bump(can, stored ? BXCAN_N_RX : BXCAN_N_RING_FULL);
+        if (!stored && can->rx_gap == 0U) {
+            can->rx_gap = 1; /* this one is missing in front of the next */
+        }
         /* Write the one bit, do not use |=. FULL and FOVR read as 1 when set, and writing that
          * 1 back would clear an overrun that nobody has counted. */
         bxcan_wr(&r->RF0R, BXCAN_RFR_RFOM);
@@ -548,6 +565,7 @@ cl_status_t bxcan_recv(bxcan_t *can, can_frame_t *out) {
     out->flags = m.flags;
     out->len = m.len;
     memcpy(out->data, m.data, sizeof(m.data));
+    can->rx_after_gap = m.after_gap;
     return CL_OK;
 }
 
@@ -610,6 +628,9 @@ cl_status_t bxcan_poll(bxcan_t *can) {
         if ((esr & BXCAN_ESR_BOFF) != 0U) {
             /* Old frames must not go out seconds later, after the recovery. */
             drop_all(can, CL_ERR_BUS_OFF);
+            const uint32_t irq = bxcan_irq_save();
+            mark_gap(can, true); /* a node that is off the bus hears nothing */
+            bxcan_irq_restore(irq);
             can->recover_asked = false;
             can->since_ms = now;
             can->state = BXCAN_BUS_OFF;
@@ -677,13 +698,6 @@ bxcan_errors_t bxcan_errors(const bxcan_t *can) {
 
 static uint32_t counter(const bxcan_t *can, bxcan_counter_t which) {
     return atomic_load_explicit(&can->n[which], memory_order_relaxed);
-}
-
-/* The interrupt counts a loss before it stores the next frame, and that store is a release. So who
- * has taken that frame sees the count. */
-uint32_t bxcan_rx_gaps(const bxcan_t *can) {
-    return counter(can, BXCAN_N_OVERRUN) + counter(can, BXCAN_N_RING_FULL) +
-           counter(can, BXCAN_N_RECOVERED);
 }
 
 bxcan_stats_t bxcan_get_stats(const bxcan_t *can) {

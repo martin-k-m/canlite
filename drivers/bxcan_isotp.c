@@ -33,17 +33,6 @@ static bool message_waits(const bxcan_isotp_t *l) {
     return l->has_waiting && (l->waiting.data[0] >> 4U) != 3U;
 }
 
-/* The driver may have missed a frame since we last looked. The rest of the message being received
- * could then be part of another message. */
-static void check_gaps(bxcan_isotp_t *l) {
-    const uint32_t gaps = bxcan_rx_gaps(l->can);
-    if (gaps != l->gaps || l->can->started != l->started) {
-        l->gaps = gaps;
-        l->started = l->can->started;
-        isotp_rx_fail(l->tp, CL_ERR_SEQ);
-    }
-}
-
 /* A "go on" is waiting, but its reception has ended. */
 static bool stale_go_on(const bxcan_isotp_t *l) {
     return l->has_waiting && l->waiting.data[0] == 0x30U &&
@@ -133,12 +122,14 @@ static void check_send(bxcan_isotp_t *l, uint32_t now_ms) {
 cl_status_t bxcan_isotp_poll(bxcan_isotp_t *l, uint32_t now_ms) {
     can_frame_t f;
     for (unsigned i = 0; i < MAX_RX_PER_POLL && bxcan_recv(l->can, &f) == CL_OK; i++) {
-        check_gaps(l); /* after taking the frame and before using it */
+        if (l->can->rx_after_gap) {
+            /* This frame could be part of another message than the one being received. */
+            isotp_rx_fail(l->tp, CL_ERR_SEQ);
+        }
         if (isotp_on_frame(l->tp, &f, now_ms) == CL_AGAIN && l->on_other != NULL) {
             l->on_other(l->ctx, &f);
         }
     }
-    check_gaps(l);
     l->tp->tx_confirm = true; /* here and not in init, because isotp_init clears it */
     check_send(l, now_ms);
     l->has_waiting = l->has_waiting && !stale_go_on(l);
