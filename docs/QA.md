@@ -1,10 +1,10 @@
 # QA log
 
-What was run, where, and what came out. Every number here was read off a real run. Rows marked "CI, 23 Dec" and the dated sections for 23 Dec come from the runs they name. The other rows of the table are from 21 and 22 Dec 2026, from a fresh `git clone` of this repository on a Windows laptop under WSL2 (Ubuntu, Linux kernel 6.18.58 WSL2). Tools: gcc 15.2.0, clang 21.1.8, clang-tidy 21.1, cppcheck 2.19.0, GNU make. Nothing was run on a microcontroller or on real CAN, I2C or SPI hardware.
+What was run, where, and what came out. Every number here was read off a real run. Rows marked "CI" and the dated sections for 23 and 24 Dec come from the runs they name. The other rows of the table are from 21 and 22 Dec 2026, from a fresh `git clone` of this repository on a Windows laptop under WSL2 (Ubuntu, Linux kernel 6.18.58 WSL2). Tools: gcc 15.2.0, clang 21.1.8, clang-tidy 21.1, cppcheck 2.19.0, GNU make. Nothing was run on a microcontroller or on real CAN, I2C or SPI hardware.
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 171 tests, 626,484 checks, 0 failures (CI, 23 Dec) |
+| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 179 tests, 624,931 checks, 0 failures (CI, 24 Dec) |
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
 | No heap in the library | `make nomalloc` | 17 objects (CI, 23 Dec), no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
@@ -110,3 +110,28 @@ CI only (GitHub Actions, ubuntu-latest).
 - `make bxcan-ring` failed once in CI on unchanged ring code: ThreadSanitizer did not report the planted ordering bug in that run. The planted bug now gets 10 tries. The real ring still runs once, so a clean run is evidence and not proof.
 - `make bxcan-size`: 6,460 bytes of flash for the driver and ISO-TP. The table is in BXCAN.md.
 - Not run for this change: `make coverage`, `make mutation`, `make fuzz`, the vcan demo (no vcan on the runner).
+
+## 24 December 2026: attacking the ISO-TP layer
+
+CI only (GitHub Actions, dates in UTC). Two nodes on the fake controller. Nothing was run on a board or a real bus.
+
+`make isotp-adversary` gives two nodes random settings and lets both send at once, while frames fail, acknowledges get lost, nodes go bus-off, flush, restart, stall and overflow, cables are pulled and the clock wraps. It reads the frames on the wire by itself. The rules it checks are at the top of `tools/isotp_adversary.c`.
+
+- Last run: 100,000 seeds, no rule broken, no sanitizer finding. 9,133,114 sends: 3,361,074 ended with `CL_OK`, 5,772,040 with an error. 11,943,120 frame errors, 488,699 bus-offs, 400,488 driver restarts, 33,016 clock wraps.
+- An earlier version with fewer kinds of faults ran 200,000 seeds, also with no rule broken.
+- **`CL_OK` held:** no send ended with `CL_OK` before each of its frames was acknowledged, once and in order. That was also so before the fixes below.
+- **`CL_OK` does not mean delivered:** in 430,340 of those sends the other program did not get the message. Each time one of seven known reasons had happened, most often a full ring or FIFO (238,168) or a last message that was not taken yet (111,853). The faults are far more frequent here than on a real bus, so this is no rate to expect.
+- `make test`: 179 tests, 624,931 checks, 0 failures. `make bxcan-test bxcan-mutants`: 61 tests, 581,807 checks, 0 failures; 71 of 71 planted bugs caught.
+- `make isotp-adversary-mutants`: 33 of 33 planted bugs caught. Three more planted bugs were not found in 20,000 random runs. They are about where a gap is marked, and only the written tests in `tests/test_bxcan.c` find them. So "no rule broken" does not mean "no bug".
+
+**Three bugs found on the receiving side, all fixed.** Before the fixes, 2,938 of 20,000 runs broke a rule, and 87 of them handed the program a wrong message.
+
+1. A message too long for the buffer did not end the reception before it. Its data could be glued to the old message.
+2. "Go on" was sent for a reception that had already ended. The sender then sent the whole message to nobody.
+3. Frames lost by the driver were not reported to ISO-TP. With a 4-bit sequence number, the end of one message could be glued to the next.
+
+Written tests for each went in before the fix and failed in CI. The first fix for number 3 was wrong: it noticed that a frame was lost but not where, and 58 of 20,000 runs still gave wrong data. Now the driver marks the frame behind the gap.
+
+The harness had mistakes too: seven times a rule was wrong or too strict and had to be corrected, for example for a single frame that CAN repeats, or a flush that also throws away the flow control for the other node.
+
+Not covered: real timing and a real bus, more than two ISO-TP nodes, 29-bit identifiers, CAN-FD, the WAIT flow control, a node that misses frames which another node acknowledges without noticing it itself. `make coverage`, `make mutation`, `make fuzz` and the vcan demo were not run for this change.

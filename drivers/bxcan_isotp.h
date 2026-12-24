@@ -40,6 +40,7 @@ cl_status_t bxcan_isotp_init(bxcan_isotp_t *l, bxcan_t *can, isotp_t *tp, bxcan_
  *   CL_ERR_TIMEOUT  no flow control, or frames were waiting and this node sent none for
  *                   timeout_ms. They are still queued: call bxcan_tx_flush before you go on.
  *   others          see isotp_tx_result
+ * bxcan_tx_flush also throws away a flow control for the other node, so its send can time out.
  * An error means "not known to have arrived". The message may still be complete at the other end.
  * Nothing else in the program may send with the tx_id of this endpoint.
  *
