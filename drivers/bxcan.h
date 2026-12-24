@@ -150,11 +150,13 @@ typedef struct {
      * no, then every frame with that identifier was acknowledged. */
     uint32_t tx_drops;
     cl_status_t drop_why; /* CL_ERR_BUS_OFF, or CL_ERR_NO_ACK for the other two */
+    bool rx_after_gap;    /* the frame that bxcan_recv gave out last comes after a gap */
     bxcan_ring_t rx;
     /* Shared by bxcan_send and the interrupts. Touch only with interrupts off. */
     bxcan_slot_t slot[BXCAN_MAILBOXES];
     size_t queued;
     uint32_t next_seq;
+    uint8_t rx_gap; /* mark this many of the next received frames */
     _Atomic uint32_t n[BXCAN_N_COUNT];
 } bxcan_t;
 
@@ -168,7 +170,8 @@ cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg);
 /* Queue a classic frame. Never waits. CL_OK means "queued", not "sent": see bxcan_tx_idle.
  * CL_ERR_BUSY: queue full. CL_ERR_BUS_OFF: not on the bus. */
 cl_status_t bxcan_send(bxcan_t *can, const can_frame_t *f);
-/* Oldest received frame, or CL_AGAIN. */
+/* Oldest received frame, or CL_AGAIN. If frames in front of it may be missing, can->rx_after_gap is
+ * true: the FIFO or the ring was full, the node was bus-off, or bxcan_init was called. */
 cl_status_t bxcan_recv(bxcan_t *can, can_frame_t *out);
 /* true once every accepted frame was acknowledged or discarded. */
 bool bxcan_tx_idle(const bxcan_t *can);

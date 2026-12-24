@@ -1716,6 +1716,215 @@ static void test_isotp_empty_flush_is_harmless(void) {
     }
 }
 
+static void feed_nb(uint8_t pci, uint8_t second, uint8_t fill) {
+    can_frame_t f = frame(0x7E0, 0, 8, 0);
+    memset(f.data, fill, sizeof(f.data));
+    f.data[0] = pci;
+    f.data[1] = second;
+    (void)bxcan_model_rx(&nb.hw, &f);
+}
+
+/* The flow control waits for room in the driver. Meanwhile its reception ends. */
+static void test_isotp_waiting_go_on_is_dropped(void) {
+    both_endpoints();
+    for (uint32_t i = 0; i < TX_CAP; i++) {
+        CHECK(send_id(&nb, 0x100U + i, 0) == CL_OK);
+    }
+    feed_nb(0x10, 100, 0xAA);
+    (void)serve(&nb);
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    REQUIRE(eb.link.has_waiting);
+    feed_nb(0x03, 0xBB, 0xBB); /* a single frame takes the place of the long message */
+    (void)serve(&nb);
+    unsigned flow_controls = 0;
+    for (unsigned i = 0; i < TX_CAP + 4U; i++) {
+        flow_controls += (send_one(&nb).id == 0x7E8U) ? 1U : 0U;
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    }
+    CHECK(flow_controls == 0U);
+    CHECK(isotp_rx_state(&eb.tp) == ISOTP_RX_READY);
+}
+
+/* There is room for it again, but too late: the time for its reception is up. */
+static void test_isotp_late_go_on_is_dropped(void) {
+    both_endpoints();
+    for (uint32_t i = 0; i < TX_CAP; i++) {
+        CHECK(send_id(&nb, 0x100U + i, 0) == CL_OK);
+    }
+    feed_nb(0x10, 100, 0xAA);
+    (void)serve(&nb);
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    REQUIRE(eb.link.has_waiting);
+    CHECK(send_one(&nb).id == 0x100U);
+    clock_ms += eb.tp.cfg.timeout_ms + 1U;
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    CHECK(isotp_rx_error(&eb.tp) == CL_ERR_TIMEOUT);
+    CHECK(!bxcan_tx_has(&nb.can, 0x7E8, 0));
+}
+
+/* An answer "no room" that could not get out for too long. The other side has given up, and might
+ * take it as the answer to its next message. */
+static void test_isotp_late_overflow_answer_is_dropped(void) {
+    both_endpoints();
+    for (uint32_t i = 0; i < TX_CAP; i++) {
+        CHECK(send_id(&nb, 0x100U + i, 0) == CL_OK);
+    }
+    feed_nb(0x03, 0xAA, 0xAA); /* a message that nobody takes */
+    feed_nb(0x10, 100, 0xBB);
+    (void)serve(&nb);
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    REQUIRE(eb.link.has_waiting && eb.link.waiting.data[0] == 0x32U);
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    clock_ms += eb.tp.cfg.timeout_ms + 1U;
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    CHECK(!eb.link.has_waiting);
+}
+
+/* A flow control goes before a pause. But if its reception has ended, it is thrown away, and then
+ * the next frame of our own message must still keep the pause (STmin) that the other side asked
+ * for. The reception ends in the same poll (0), or its time is up while our frame waits for room
+ * in the driver (1). */
+static void test_isotp_dropped_go_on_keeps_the_pause(void) {
+    static const uint8_t msg[50] = {1, 2, 3};
+    for (unsigned how = 0; how < 2U; how++) {
+        both_endpoints();
+        CHECK(isotp_send(&eb.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        CHECK(send_one(&nb).data[0] == 0x10U);
+        feed_nb(0x30, 0, 5); /* go on, 5 ms between frames */
+        (void)serve(&nb);
+        for (uint32_t i = 0; how == 1U && i < TX_CAP; i++) {
+            CHECK(send_id(&nb, 0x100U + i, 0) == CL_OK);
+        }
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        REQUIRE(eb.tp.tx_pos == 13U && eb.link.has_waiting == (how == 1U));
+        clock_ms += 20;
+        feed_nb(0x10, 20, 0xAA);
+        if (how == 0U) {
+            feed_nb(0x01, 0xBB, 0xBB);
+        } else {
+            (void)serve(&nb);
+            CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+            CHECK(send_one(&nb).id == 0x100U); /* now there is room */
+            clock_ms += eb.tp.cfg.timeout_ms + 1U;
+        }
+        (void)serve(&nb);
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        CHECK(eb.tp.tx_pos == 13U); /* the second frame was not handed out */
+        can_frame_t f = send_one(&nb);
+        while (f.id < 0x7E8U) {
+            f = send_one(&nb);
+        }
+        CHECK(f.id == 0x7E8U && f.data[0] == 0x21U);
+        for (unsigned ms = 0; ms <= 5U; ms++) {
+            CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+            CHECK(bxcan_tx_idle(&nb.can));
+            clock_ms++;
+        }
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        CHECK(send_one(&nb).data[0] == 0x22U);
+    }
+}
+
+/* The receiver has 118 of 125 bytes. The sender gives up and starts another message, whose first
+ * frame the receiver loses. The next frame has the sequence number that was due. ISO-TP cannot
+ * tell, but the driver knows that something is missing. */
+static void test_isotp_lost_frame_ends_the_reception(void) {
+    for (unsigned how = 0; how < 5U; how++) {
+        both_endpoints();
+        feed_nb(0x10, 125, 0xAA);
+        for (unsigned k = 1; k <= 16U; k++) {
+            (void)serve(&nb);
+            CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+            feed_nb((uint8_t)(0x20U + k % 16U), 0xAA, 0xAA);
+        }
+        (void)serve(&nb);
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        CHECK(send_one(&nb).id == 0x7E8);
+        REQUIRE(isotp_rx_state(&eb.tp) == ISOTP_RX_WAIT_CF);
+
+        const can_frame_t other = frame(0x111, 0, 1, 0);
+        if (how == 0U) { /* the ring is full */
+            for (unsigned i = 0; i < RX_CAP; i++) {
+                (void)bxcan_model_rx(&nb.hw, &other);
+                (void)serve(&nb);
+            }
+            feed_nb(0x10, 125, 0xBB);
+            (void)serve(&nb);
+            CHECK(bxcan_get_stats(&nb.can).rx_ring_full == 1);
+            CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        } else if (how == 1U) { /* the FIFO is full: a later frame replaces ours */
+            for (unsigned i = 0; i < 3U; i++) {
+                (void)bxcan_model_rx(&nb.hw, &other);
+            }
+            feed_nb(0x10, 125, 0xBB);
+            (void)bxcan_model_rx(&nb.hw, &other);
+            (void)serve(&nb);
+            CHECK(bxcan_get_stats(&nb.can).rx_overruns == 1);
+        } else if (how == 2U) { /* a restart empties the ring */
+            feed_nb(0x10, 125, 0xBB);
+            (void)serve(&nb);
+            CHECK(bxcan_init(&nb.can, &nb.cfg) == CL_OK);
+        } else if (how == 3U) { /* off the bus, and another node acknowledges */
+            bus_off_and_back(&nb);
+        } else { /* the same, but bxcan_poll has not seen yet that we are back */
+            bxcan_model_set_counters(&nb.hw, 256, 0);
+            (void)serve(&nb);
+            CHECK(bxcan_poll(&nb.can) == CL_ERR_BUS_OFF);
+            CHECK(bxcan_recover(&nb.can) == CL_OK);
+            for (unsigned i = 0; i < 20U; i++) {
+                CHECK(bxcan_poll(&nb.can) == CL_AGAIN);
+            }
+            bxcan_model_quiet(&nb.hw, 128);
+        }
+        feed_nb(0x21, 0xBB, 0xBB);
+        (void)serve(&nb);
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == ((how == 4U) ? CL_ERR_BUS_OFF : CL_OK));
+        const uint8_t *got = NULL;
+        size_t len = 0;
+        CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_AGAIN);
+        CHECK(isotp_rx_error(&eb.tp) == CL_ERR_SEQ);
+        CHECK(bxcan_poll(&nb.can) == CL_OK);
+        next_message_works();
+    }
+}
+
+/* The same hole, but the frames in front of it were not looked at either when it happened. So it
+ * is not enough to notice that something was lost: it matters where. */
+static void test_isotp_lost_frame_behind_unread_ones(void) {
+    const can_frame_t other = frame(0x111, 0, 1, 0);
+    for (unsigned how = 0; how < 3U; how++) {
+        both_endpoints();
+        feed_nb(0x10, 20, 0xAA);
+        feed_nb(0x21, 0xAA, 0xAA);
+        if (how == 0U) { /* 2 + 6 frames fill the ring, then three are lost */
+            (void)serve(&nb);
+            for (unsigned i = 2; i < RX_CAP; i++) {
+                (void)bxcan_model_rx(&nb.hw, &other);
+                (void)serve(&nb);
+            }
+            feed_nb(0x22, 0xAA, 0xAA);
+            (void)serve(&nb);
+            CHECK(bxcan_get_stats(&nb.can).rx_ring_full == 1);
+            CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        } else if (how == 1U) { /* the FIFO keeps the first two and the newest */
+            feed_nb(0x22, 0xAA, 0xAA);
+            feed_nb(0x10, 125, 0xBB);
+            feed_nb(0x21, 0xBB, 0xBB);
+        } else { /* a restart keeps the FIFO, but hears nothing for a while */
+            CHECK(bxcan_init(&nb.can, &nb.cfg) == CL_OK);
+        }
+        feed_nb(0x22, 0xBB, 0xBB);
+        (void)serve(&nb);
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        const uint8_t *got = NULL;
+        size_t len = 0;
+        CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_AGAIN);
+        CHECK(isotp_rx_error(&eb.tp) == CL_ERR_SEQ);
+        next_message_works();
+    }
+}
+
 /* Random faults at any register access: frames that fail, bus-off, recovery, flushes. ISO-TP is
  * polled six times less often than the driver, so some bus-offs come and go unseen. The test
  * counts acknowledged frames on the wire by itself and compares when a send claims CL_OK. */
@@ -1965,6 +2174,12 @@ void run_bxcan_tests(void) {
     RUN(test_isotp_slow_bus_does_not_time_out);
     RUN(test_isotp_blocked_flow_control_times_out);
     RUN(test_isotp_empty_flush_is_harmless);
+    RUN(test_isotp_waiting_go_on_is_dropped);
+    RUN(test_isotp_late_go_on_is_dropped);
+    RUN(test_isotp_late_overflow_answer_is_dropped);
+    RUN(test_isotp_dropped_go_on_keeps_the_pause);
+    RUN(test_isotp_lost_frame_ends_the_reception);
+    RUN(test_isotp_lost_frame_behind_unread_ones);
     RUN(test_isotp_ok_only_if_all_frames_got_through);
     RUN(test_shortest_frame_is_44_bits);
     RUN(test_rx_budget_of_the_main_loop);

@@ -72,20 +72,30 @@ A send can end with other errors too, for example when the receiver has no room:
 
 One test, `test_isotp_ok_only_if_all_frames_got_through`, puts failed frames, bus-off, recovery and flushes at random register accesses and counts the acknowledged frames by itself. In CI: 4,239 sends ended with `CL_OK`, all of them complete, and 1,240 ended with an error. 29 bus-offs came and went without the ISO-TP layer seeing them.
 
+## What the receiver promises
+
+A message handed out by `isotp_rx_take` is whole and is one that was sent, as far as the driver can know. ISO-TP alone does not give that. It has no checksum and no message number, only a 4-bit sequence number. If the end of one message and the start of the next get lost, the frame that comes then can have the right number, and the receiver builds one message out of two. `test_limit_of_the_sequence_number` shows it with three lost frames.
+
+So the driver marks the frame behind a gap: after a full FIFO, a full ring, a bus-off or `bxcan_init`. A marked frame ends the message being received with `CL_ERR_SEQ`. This is careful: it also ends the message if the lost frame belonged to something else, and a full FIFO can mark one or two frames too early.
+
+**What is still open.** A frame that this node never saw and another node acknowledged leaves no mark, for example with a loose wire on this node only. Data that must be right needs a checksum of its own, as the firmware update in this repository has.
+
+**Why `CL_OK` cannot mean "the other program has it".** The acknowledge comes from a CAN controller, not from a program, and ISO-TP sends nothing back after the last frame. The strongest true statement is: every frame was acknowledged once and in order, and the other program gets the message unless one of these happens: it is too long for the buffer, a frame is lost in a full FIFO or ring, the receiver restarts, it is off the bus while a third node acknowledges, a CAN frame is repeated on the wire, the last message was not taken yet, or the receiver times out first. `make isotp-adversary` checks this statement and counts each reason.
+
 ## What it costs on the STM32F446
 
 From `make bxcan-size` in CI: arm-none-eabi-gcc 13.2.1, `-O2`, Cortex-M4 without FPU. The compiler and linker say this. Nothing was run on a chip.
 
 | Part | Flash (bytes) | Its struct in RAM (bytes) |
 |---|---|---|
-| Driver, `bxcan.o` | 3,796 | 244 |
-| ISO-TP on the driver, `bxcan_isotp.o` | 924 | 112 |
-| ISO-TP, `isotp.o` | 1,740 | 96 |
-| Sum | 6,460 | 452 |
+| Driver, `bxcan.o` | 3,964 | 248 |
+| ISO-TP on the driver, `bxcan_isotp.o` | 1,040 | 112 |
+| ISO-TP, `isotp.o` | 1,856 | 96 |
+| Sum | 6,860 | 456 |
 
-The driver also has 4 bytes of static RAM, a counter. The other two objects have none. You pass in the buffers. The test firmware uses 512 bytes for 32 received frames, 384 for 16 frames to send and 4,095 for one ISO-TP message. The whole tester program is 10,436 bytes of flash and 9,648 bytes of static RAM.
+The driver also has 4 bytes of static RAM, a counter. The other two objects have none. You pass in the buffers. The test firmware uses 512 bytes for 32 received frames, 384 for 16 frames to send and 4,095 for one ISO-TP message. The whole tester program is 10,844 bytes of flash and 9,656 bytes of static RAM.
 
-Stack frames of single functions (`-fstack-usage`), in bytes: `bxcan_init` 168, `bxcan_isotp_poll` 160, `tx_pump` 96, `bxcan_irq_rx0` 64, `bxcan_irq_tx` 40, `isotp_poll` 40, `bxcan_send` 32, `bxcan_poll` 24, `bxcan_irq_sce` 12. A frame does not include the functions it calls. The deepest call chain was not worked out, and the most stack used at run time was not measured.
+Stack frames of single functions (`-fstack-usage`), in bytes: `bxcan_init` 168, `bxcan_isotp_poll` 160, `tx_pump` 96, `bxcan_irq_rx0` 64, `bxcan_irq_tx` 40, `isotp_poll` 32, `bxcan_send` 32, `bxcan_poll` 24, `bxcan_irq_sce` 12. A frame does not include the functions it calls. The deepest call chain was not worked out, and the most stack used at run time was not measured.
 
 ## Where the register facts come from
 
@@ -99,8 +109,10 @@ Before this goes on a board, compare `bxcan_regs.h` with RM0090, chapter "Contro
 
 | Check | Command | Result on 23 Dec 2026 |
 |---|---|---|
-| Host tests with ASan and UBSan | `make bxcan-test` | 56 tests, 583,404 checks, 0 failures |
-| Planted bugs | `make bxcan-mutants` | 63 of 63 caught |
+| Host tests with ASan and UBSan | `make bxcan-test` | 62 tests, 581,881 checks, 0 failures |
+| Planted bugs | `make bxcan-mutants` | 72 of 72 caught |
+| Two nodes under random faults | `make isotp-adversary` | 100,000 runs, no rule broken |
+| Planted bugs in that | `make isotp-adversary-mutants` | 36 of 36 caught. 3 more were not found by it, only by the host tests |
 | Ring buffer with two real threads, ThreadSanitizer | `make bxcan-ring` | 300,000 messages, no race. With the ordering taken out, the race is reported |
 | Registers against ST's header | `make bxcan-regs-check` | 186 compared, 0 different |
 | Two boards in Renode 1.17.1 | `make bxcan-renode` (runs in CI) | 1,706 frames on the hub, every check passed |
@@ -189,8 +201,8 @@ No. Nobody acknowledges, so its counter climbs by 8 per try. But an error-passiv
 - No CAN-FD (bxCAN cannot do it). No sleep mode, no time stamps, no receive FIFO 1.
 - `bxcan_send` returning OK means "queued". Use `bxcan_tx_idle` to know that all frames were acknowledged.
 - The host tests reload a mailbox instantly. On a chip the interrupt needs time, and other frames can start meanwhile (question 4).
-- ISO-TP pauses (STmin) are kept from the end of one frame to the start of the next, and come out about one to two ticks too long. The wait for a flow control still starts when the frame before it is queued, not when it is sent.
-- If nobody acknowledges, an ISO-TP send ends with `CL_ERR_TIMEOUT`, but its frames stay in the driver. The application must call `bxcan_tx_flush`, or they go out later. The limit starts again whenever this node sends any frame, so a node that is busy with more urgent frames of its own can hold an ISO-TP send back without a limit.
+- ISO-TP pauses (STmin) are kept from the end of one frame to the start of the next, and come out about one to two ticks too long. `make isotp-adversary` measures them on the simulated wire. The wait for a flow control still starts when the frame before it is queued, not when it is sent.
+- If nobody acknowledges, an ISO-TP send ends with `CL_ERR_TIMEOUT`, but its frames stay in the driver. The application must call `bxcan_tx_flush`, or they go out later. The flush also throws away a flow control for the other node, so the other node's send can time out too. The limit starts again whenever this node sends any frame, so a node that is busy with more urgent frames of its own can hold an ISO-TP send back without a limit.
 - An overrun is counted once per event. Each event is at least one lost frame.
 - `CL_OK` from ISO-TP means acknowledged on the bus. Any node can give that acknowledge, also one that the message is not for. In loopback mode the controller does not wait for an acknowledge at all, so there `CL_OK` only means sent.
 - One message at a time: the next `isotp_send` is refused with `CL_ERR_BUSY` until the last frame was acknowledged.

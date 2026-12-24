@@ -174,6 +174,12 @@ static void rx_abort(isotp_t *it, cl_status_t why) {
     it->rx_error = why;
 }
 
+void isotp_rx_fail(isotp_t *it, cl_status_t why) {
+    if (it != NULL && it->rx_state == ISOTP_RX_WAIT_CF) {
+        rx_abort(it, why);
+    }
+}
+
 /* ------------------------------------------------------------- receiving */
 
 static void on_single_frame(isotp_t *it, const can_frame_t *f) {
@@ -198,7 +204,7 @@ static void on_single_frame(isotp_t *it, const can_frame_t *f) {
         return;
     }
     if (n > it->rx_cap) {
-        it->rx_error = CL_ERR_OVERFLOW;
+        rx_abort(it, CL_ERR_OVERFLOW); /* also ends a half-received message */
         return;
     }
     memcpy(it->rx_buf, &f->data[off], n);
@@ -221,6 +227,9 @@ static void on_first_frame(isotp_t *it, const can_frame_t *f, uint32_t now_ms) {
     if (it->rx_state == ISOTP_RX_READY || total > it->rx_cap) {
         if (it->rx_state == ISOTP_RX_READY) {
             it->rx_dropped++;
+        } else if (it->rx_state == ISOTP_RX_WAIT_CF) {
+            /* The sender gave up the old message. Its frames must not mix with the new ones. */
+            rx_abort(it, CL_ERR_OVERFLOW);
         }
         it->fc_pending = true;
         it->fc_status = FC_OVFLW;
@@ -400,6 +409,17 @@ static void build_consecutive(isotp_t *it, can_frame_t *out, uint32_t now_ms) {
     it->tx_next_ms = now_ms + it->tx_stmin_ms;
 }
 
+bool isotp_fc_due(isotp_t *it, uint32_t now_ms) {
+    if (it->rx_state == ISOTP_RX_WAIT_CF && time_after(now_ms, it->rx_deadline_ms)) {
+        rx_abort(it, CL_ERR_TIMEOUT);
+    }
+    /* No "go on" for a reception that has ended: the sender would send to nobody. */
+    if (it->fc_status == FC_CTS && it->rx_state != ISOTP_RX_WAIT_CF) {
+        it->fc_pending = false;
+    }
+    return it->fc_pending;
+}
+
 cl_status_t isotp_poll(isotp_t *it, uint32_t now_ms, can_frame_t *out) {
     if (it == NULL || out == NULL) {
         return CL_ERR_ARG;
@@ -408,11 +428,8 @@ cl_status_t isotp_poll(isotp_t *it, uint32_t now_ms, can_frame_t *out) {
     if (it->tx_state == ISOTP_TX_WAIT_FC && time_after(now_ms, it->tx_deadline_ms)) {
         tx_abort(it, CL_ERR_TIMEOUT);
     }
-    if (it->rx_state == ISOTP_RX_WAIT_CF && time_after(now_ms, it->rx_deadline_ms)) {
-        rx_abort(it, CL_ERR_TIMEOUT);
-    }
     /* a pending flow control goes before anything else */
-    if (it->fc_pending) {
+    if (isotp_fc_due(it, now_ms)) {
         const isotp_cfg_t *c = &it->cfg;
         start_frame(c, out);
         out->data[0] = (uint8_t)((PCI_FC << 4U) | it->fc_status);
