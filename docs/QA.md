@@ -4,7 +4,7 @@ What was run, where, and what came out. Every number here was read off a real ru
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 181 tests, 625,016 checks, 0 failures (CI, 24 Dec) |
+| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 184 tests, 625,102 checks, 0 failures (CI, 24 Dec) |
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
 | No heap in the library | `make nomalloc` | 17 objects (CI, 23 Dec), no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
@@ -166,3 +166,22 @@ Found by a code review of this branch, not by the random test. CI only. Nothing 
 - `make test`: 180 tests, 625,005 checks, 0 failures. `make bxcan-test bxcan-mutants`: 62 tests, 581,881 checks, 0 failures; 72 of 72 planted bugs caught.
 - `make bxcan-size`: 6,860 bytes of flash for the driver and ISO-TP, 52 more than before.
 - The numbers above are for the ISO-TP branch alone. Together with the manual check: `make test` 181 tests, 625,016 checks, 0 failures. `make bxcan-test bxcan-mutants` 63 tests, 581,892 checks, 0 failures; 73 of 73 caught. `make isotp-adversary` 100,000 seeds, no rule broken, 10,683,120 pauses measured, 9,094,839 sends, 3,371,303 of them `CL_OK`. `make bxcan-size` 6,868 bytes.
+
+## 24 December 2026: four bugs from a code review
+
+Found by reading, then each one shown by a test that failed in CI before its fix. Nothing was run on a board.
+
+| Bug | Failing test | Fix |
+|---|---|---|
+| A record sector that can no longer be written stopped every start, although both images were good. `boot_select` now starts the old image | 31e7b64 | b452586 |
+| The answer to "finish" got lost, the tester asked again and was refused, although the switch was made. Now the answer is yes again | 1465dd4 | 749da96 |
+| Without the bxCAN layer, the ISO-TP pause (STmin) could be almost 1 ms too short. It now takes one more tick | 6e493fd | 5fc639a |
+| A first frame that announces 7 bytes was accepted. That message fits in a single frame, so it is now ignored | cc95ee0 | c418062 |
+
+- **Why the power cuts missed the first one:** the flash model has no sector that stays broken. 49,852 power cuts say nothing about that.
+- **Part of the first fix:** `boot_confirm` now takes the slot that runs. Without this, the old image could confirm the new one that never proved itself. The host test covers it. The broken sector was not tried in QEMU.
+- `make test`: 184 tests, 625,102 checks, 0 failures.
+- `make bxcan-size`: 6,884 bytes of flash for the driver and ISO-TP, 16 more than before.
+- `make boot-check`: the same numbers as before, also for the eight planted bugs.
+- The log in `docs/samples/can-bus-demo.log` showed the pause bug: two frames started 0.33 ms apart where the receiver had asked for a pause of 1 ms. It is made again with the fix. The copy in `tracelite/tests/data` is test input and stays as it was.
+- Laptop (Ubuntu in WSL2): `tools/vcan_demo.sh`, all 22 runs against the Linux kernel's ISO-TP pass. `tools/mutation-check.sh isotp-stmin-ignored`: caught. The other 37 were not run again.

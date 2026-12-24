@@ -20,6 +20,7 @@ void boot_update_init(boot_update_t *u, const boot_flash_t *flash) {
 
 static uint8_t on_start(boot_update_t *u, const uint8_t *req, size_t len) {
     u->receiving = false;
+    u->finished = false;
     if (len != 1U + BOOT_HEADER_LEN) {
         return BOOT_NRC_LENGTH;
     }
@@ -94,6 +95,9 @@ static uint8_t on_finish(boot_update_t *u, size_t len) {
     if (len != 1U) {
         return BOOT_NRC_LENGTH;
     }
+    if (u->finished) {
+        return 0U; /* sent again because our answer was lost: the switch is made already */
+    }
     if (!u->receiving || u->received != u->total) {
         u->receiving = false;
         return BOOT_NRC_SEQUENCE; /* cut short */
@@ -116,7 +120,8 @@ static uint8_t on_finish(boot_update_t *u, size_t len) {
     r.slot = u->slot;
     r.confirmed = false;
     r.tries = BOOT_TRIES;
-    return (boot_record_store(u->flash, &r) == CL_OK) ? 0U : BOOT_NRC_PROGRAMMING;
+    u->finished = boot_record_store(u->flash, &r) == CL_OK;
+    return u->finished ? 0U : BOOT_NRC_PROGRAMMING;
 }
 
 static size_t read_version(const boot_update_t *u, uint8_t resp[BOOT_RESPONSE_MAX]) {

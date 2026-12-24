@@ -33,8 +33,8 @@ SWITCH_FIRST = [
      "    boot_record_t early = {0U, slot, slot == 0U ? 1U : 0U, false, BOOT_TRIES};\n"
      "    (void)boot_record_store(u->flash, &early);\n"),
     ("boot/boot_update.c",
-     "    return (boot_record_store(u->flash, &r) == CL_OK) ? 0U : BOOT_NRC_PROGRAMMING;\n",
-     "    return 0U;\n"),
+     "    u->finished = boot_record_store(u->flash, &r) == CL_OK;\n",
+     "    u->finished = true;\n"),
 ]
 NO_CHECK_AT_START = [
     ("boot/boot_state.c", "r.tries > 0U && boot_image_check(f, r.slot, &h) == CL_OK",

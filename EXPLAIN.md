@@ -127,7 +127,7 @@ If any node sees a damaged frame it sends an error frame, and the sender sends t
 
 ## A firmware update that survives power loss
 
-Files: `boot/boot_state.c` (which slot to start), `boot/boot_update.c` (receive an image), `firmware/boot/bootloader.c` (the same code on the emulated Cortex-M3), `models/nor_model.c` (the flash, with a power switch), `tools/boot_sim.c` and `tools/boot_qemu.py` (the tests). Built with Claude Code, like the rest.
+Files: `boot/boot_state.c` (which slot to start), `boot/boot_update.c` (receive an image), `firmware/boot/bootloader.c` (the same code on an emulated Cortex-M3, with CAN frames over a UART), `models/nor_model.c` (the flash, with a power switch), `tools/boot_sim.c` and `tools/boot_qemu.py` (the tests). Built with Claude Code, like the rest.
 
 **The problem.** The device must replace its own program, and the power can go at any moment. Half a program does not run. If the only copy is half written, the device is dead: a "brick".
 
@@ -150,7 +150,7 @@ Files: `boot/boot_state.c` (which slot to start), `boot/boot_update.c` (receive 
 
 1. `34` + header. Refused if the header CRC is wrong, the image does not fit, or the version is not newer. Then the free slot is erased.
 2. `36` + number + 256 bytes, once per page. A wrong number is refused. The same number again means our answer was lost: say yes, write nothing.
-3. `37`. Refused if bytes are missing. Read the whole image back from flash and check it. Then write the record: new slot, *on trial*, three tries.
+3. `37`. Refused if bytes are missing. Read the whole image back from flash and check it. Then write the record: new slot, *on trial*, three tries. The same request again means our answer was lost: say yes, write nothing.
 4. `11`: reset.
 
 The numbers look like UDS, the diagnostic protocol of cars. It is not a UDS implementation.
@@ -160,8 +160,9 @@ The numbers look like UDS, the diagnostic protocol of cars. It is not a UDS impl
 1. Record says *confirmed*: check the image and start it. Nothing is written.
 2. Record says *on trial* with tries left, and the image is good: write a record with one try less, **then** start the image. A watchdog resets the chip if the image hangs.
 3. No tries left: write a record that points back to the old slot, and start that.
+4. The record cannot be written, for example because its sector is worn out: start the old image if it is good. The new one is not started, because nobody could count its tries.
 
-**Confirm.** The firmware calls `boot_confirm` once it has seen a temperature come through the sensor, I2C, two queues and CAN. That turns *on trial* into *confirmed*.
+**Confirm.** The firmware calls `boot_confirm` once it has seen a temperature come through the sensor, I2C, two queues and CAN. That turns *on trial* into *confirmed*. It says which slot it runs from, so that the old image can never confirm the new one.
 
 **Why count the try before the start?** An image that hangs never comes back to count it.
 

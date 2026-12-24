@@ -38,7 +38,7 @@ It ran against a fake controller and in Renode, never on a chip or a real bus. R
 
 - Normal addressing only (one CAN id each way). No extended or mixed addressing.
 - Lengths up to 4095 only (no 32-bit length escape).
-- STmin values in microseconds (0xF1 to 0xF9) are rounded up to 1 ms, and time is counted in whole milliseconds.
+- STmin values in microseconds (0xF1 to 0xF9) are rounded up to 1 ms, and time is counted in whole milliseconds. One extra tick is added, so a pause is never too short and up to 1 ms too long. `src/isotp.c` counts from the moment it hands out a frame. If a queue below it holds the frame back, the pause on the wire can be shorter. The STM32 driver counts from the end of the frame.
 - One message in each direction at a time, and one receive buffer: a second message is dropped (or answered with overflow) until the first is taken.
 - No checksum and no message number, because ISO-TP has none. If frames get lost at the right place and the layer below does not notice, the end of one message can be glued to another. The STM32 driver reports the losses it can see: [BXCAN.md](BXCAN.md#what-the-receiver-promises).
 - A receive-side WAIT flow control is never sent by this endpoint; it only reacts to WAIT from the peer.
@@ -71,6 +71,7 @@ Runs in QEMU only (`mps2-an385`, emulated Cortex-M3). QEMU does not model instru
 
 ## Firmware update
 
+- **Not an STM32F4 bootloader.** It is for an emulated Cortex-M3 and gets its CAN frames over a UART. It was never joined to the STM32F4 CAN driver. The layout needs 4 KiB sectors.
 - **An emulator and a flash model.** No real flash, no real power supply. The model knows: erase per 4 KiB sector, program 1 to 0, 256-byte pages, a step that stops after some bytes or leaves random bits behind. It does not know: bits that read differently each time after a cut, neighbours disturbed by a cut, wear, a voltage that sinks slowly, a write that seems good and fades later. Real parts do these things.
 - In QEMU the flash is ordinary memory backed by a file, and the rules come from `models/nor_model.c`. QEMU does not enforce them.
 - **CRC-32 is not a signature.** There is no signature, no encryption and no login. The version check refuses old images, but whoever can change the image can also change the version and the CRC.
@@ -81,6 +82,8 @@ Runs in QEMU only (`mps2-an385`, emulated Cortex-M3). QEMU does not model instru
 - The image runs from RAM. The bootloader copies it there, so one file fits both slots. A small chip would run it from flash and would need an image per slot, or a swap.
 - The watchdog is on only during the trial. After the firmware has confirmed itself, a hang is not caught.
 - If a confirmed image is damaged later, the bootloader does not start it. It waits for an update and does not try the other slot.
+- If a record sector can no longer be written during a trial, the old image runs and every new update is refused. There is no spare sector. One broken record sector was tried on the host, not in QEMU.
+- The bootloader does not repeat an answer that ISO-TP could not send. The tester has to ask again.
 - The bootloader cannot update itself.
 - The record number is 32 bits and is not protected against overflow. That is four thousand million updates.
 

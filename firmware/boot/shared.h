@@ -19,6 +19,7 @@ typedef struct {
     uint32_t cut;     /* test only: 0 = never, n = the power goes at flash step n */
     uint32_t tear;    /* test only: how far that step gets, see nor_model.h */
     uint32_t steps;   /* flash steps since power-on */
+    uint32_t slot;    /* the bootloader started the image in this slot */
 } mailbox_t;
 #define MAILBOX ((volatile mailbox_t *)0x203FFF00U)
 #define MAILBOX_UPDATE 0x55504454U

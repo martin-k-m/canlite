@@ -57,6 +57,10 @@ static uint8_t install(uint32_t version) {
     return ask(finish, 1U);
 }
 
+static cl_status_t confirm(uint8_t running) {
+    return boot_confirm(&fl, running);
+}
+
 static void test_crc32_published_check_value(void) {
     const uint8_t *text = (const uint8_t *)"123456789";
     CHECK(boot_crc32(0U, text, 9U) == 0xCBF43926U);
@@ -99,14 +103,14 @@ static void test_boot_new_image_is_on_trial_until_confirmed(void) {
     CHECK(boot_select(&fl, &slot) == CL_ERR_STATE); /* blank: nothing to start */
     CHECK(install(1U) == 0U);
     CHECK(boot_select(&fl, &slot) == CL_OK && slot == 0U);
-    CHECK(boot_confirm(&fl) == CL_OK);
+    CHECK(confirm(slot) == CL_OK);
     CHECK(install(2U) == 0U);
     CHECK(boot_select(&fl, &slot) == CL_OK && slot == 1U);
     CHECK(boot_record_load(&fl, &r) == CL_OK);
     CHECK(!r.confirmed && r.tries == BOOT_TRIES - 1U && r.prev == 0U);
-    CHECK(boot_confirm(&fl) == CL_OK);
+    CHECK(confirm(slot) == CL_OK);
     const uint32_t before = steps;
-    CHECK(boot_confirm(&fl) == CL_OK && boot_select(&fl, &slot) == CL_OK && slot == 1U);
+    CHECK(confirm(slot) == CL_OK && boot_select(&fl, &slot) == CL_OK && slot == 1U);
     CHECK(steps == before); /* a normal start does not wear the flash */
     CHECK(nor.misuse == 0U);
 }
@@ -114,7 +118,7 @@ static void test_boot_new_image_is_on_trial_until_confirmed(void) {
 static void test_boot_rolls_back_after_three_tries(void) {
     uint8_t slot = 9U;
     blank();
-    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && boot_confirm(&fl) == CL_OK);
+    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && confirm(slot) == CL_OK);
     CHECK(install(2U) == 0U);
     for (unsigned i = 0; i < BOOT_TRIES; i++) {
         CHECK(boot_select(&fl, &slot) == CL_OK && slot == 1U);
@@ -124,15 +128,51 @@ static void test_boot_rolls_back_after_three_tries(void) {
     CHECK(install(2U) == 0U); /* it may be tried again */
 }
 
+/* One record sector is broken: it cannot be erased any more. */
+static uint32_t broken_sector;
+
+static cl_status_t broken_erase(void *ctx, uint32_t addr) {
+    return (addr == broken_sector) ? CL_ERR_DEVICE : fl.erase(ctx, addr);
+}
+
+/* Both images are good. A record that cannot be written must not stop the device: it starts the
+ * old image. */
+static void test_boot_broken_record_sector_starts_the_old_image(void) {
+    boot_flash_t broken;
+    boot_header_t h;
+    for (unsigned used_up = 0; used_up < 2U; used_up++) {
+        for (unsigned sector = 0; sector < 2U; sector++) {
+            uint8_t slot = 9U;
+            blank();
+            CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK);
+            CHECK(confirm(slot) == CL_OK && install(2U) == 0U);
+            for (unsigned i = 0; used_up == 1U && i < BOOT_TRIES; i++) {
+                CHECK(boot_select(&fl, &slot) == CL_OK && slot == 1U);
+            }
+            broken = fl;
+            broken.erase = broken_erase;
+            broken_sector = BOOT_RECORD_ADDR(sector);
+            for (unsigned i = 0; i < 6U; i++) {
+                CHECK(boot_select(&broken, &slot) == CL_OK);
+            }
+            CHECK(slot == 0U);
+            /* The flash works again. The old image runs, so it must not confirm the new one. */
+            const uint32_t before = steps;
+            CHECK(confirm(slot) == CL_OK && steps == before);
+            CHECK(boot_image_check(&fl, 0U, &h) == CL_OK && boot_image_check(&fl, 1U, &h) == CL_OK);
+        }
+    }
+}
+
 static void test_boot_no_update_while_an_image_is_on_trial(void) {
     uint8_t slot = 9U;
     blank();
-    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && boot_confirm(&fl) == CL_OK);
+    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && confirm(slot) == CL_OK);
     CHECK(install(2U) == 0U);
     /* Slot 0 is now the only proven image. This update would erase it. */
     const uint32_t before = steps;
     CHECK(start(3U) == BOOT_NRC_CONDITIONS && steps == before);
-    CHECK(boot_select(&fl, &slot) == CL_OK && boot_confirm(&fl) == CL_OK);
+    CHECK(boot_select(&fl, &slot) == CL_OK && confirm(slot) == CL_OK);
     CHECK(start(3U) == 0U);
 }
 
@@ -153,7 +193,7 @@ static void test_boot_refuses_old_versions_and_bad_headers(void) {
     uint8_t req[1U + BOOT_HEADER_LEN] = {0x34U};
     const uint8_t body[1] = {0U};
     blank();
-    CHECK(install(5U) == 0U && boot_select(&fl, &slot) == CL_OK && boot_confirm(&fl) == CL_OK);
+    CHECK(install(5U) == 0U && boot_select(&fl, &slot) == CL_OK && confirm(slot) == CL_OK);
     const uint32_t before = steps;
     CHECK(start(5U) == BOOT_NRC_CONDITIONS);
     CHECK(start(4U) == BOOT_NRC_CONDITIONS);
@@ -186,10 +226,26 @@ static void test_boot_requests_out_of_place(void) {
     CHECK(boot_update_handle(&up, finish, 0U, resp) == 0U);
 }
 
+/* The switch was made, but our answer got lost, so the tester asks again. */
+static void test_boot_finish_sent_again(void) {
+    const uint8_t finish[1] = {0x37U};
+    uint8_t slot = 9U;
+    blank();
+    CHECK(install(1U) == 0U);
+    const uint32_t before = steps;
+    CHECK(ask(finish, 1U) == 0U && ask(finish, 1U) == 0U);
+    CHECK(steps == before); /* the record is not written again */
+    CHECK(boot_select(&fl, &slot) == CL_OK && slot == 0U && confirm(slot) == CL_OK);
+    /* Not for an update that never finished. */
+    CHECK(start(2U) == 0U);
+    CHECK(ask(finish, 1U) == BOOT_NRC_SEQUENCE);
+    CHECK(ask(finish, 1U) == BOOT_NRC_SEQUENCE);
+}
+
 static void test_boot_damaged_running_image_is_not_started(void) {
     uint8_t slot = 9U;
     blank();
-    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && boot_confirm(&fl) == CL_OK);
+    CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK && confirm(slot) == CL_OK);
     mem[BOOT_SLOT_ADDR(0U) + BOOT_HEADER_LEN] ^= 1U;
     CHECK(boot_select(&fl, &slot) == CL_ERR_CRC);
     CHECK(install(1U) == 0U); /* the version of a damaged image does not count */
@@ -202,9 +258,11 @@ void run_boot_tests(void) {
     RUN(test_nor_model_power_cut);
     RUN(test_boot_new_image_is_on_trial_until_confirmed);
     RUN(test_boot_rolls_back_after_three_tries);
+    RUN(test_boot_broken_record_sector_starts_the_old_image);
     RUN(test_boot_no_update_while_an_image_is_on_trial);
     RUN(test_boot_first_image_that_fails_can_be_replaced);
     RUN(test_boot_refuses_old_versions_and_bad_headers);
     RUN(test_boot_requests_out_of_place);
+    RUN(test_boot_finish_sent_again);
     RUN(test_boot_damaged_running_image_is_not_started);
 }

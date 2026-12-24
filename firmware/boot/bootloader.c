@@ -1,9 +1,10 @@
 /* The bootloader. It runs first after every reset and does one of two things:
  *   start the image that boot_select() picks, or
- *   wait for a new image over ISO-TP on CAN.
+ *   wait for a new image over ISO-TP, in CAN frames that come over a UART.
  *
- * This machine has no CAN controller. CAN frames come and go as text on UART1, in the
- * "slcan" format that serial CAN adapters use: t7E0 8 0211... and a carriage return.
+ * It is for an emulated Cortex-M3 in QEMU, not for the STM32F4. This machine has no CAN
+ * controller. CAN frames come and go as text on UART1, in the "slcan" format that serial CAN
+ * adapters use: t7E0 8 0211... and a carriage return.
  */
 #include "canlite/isotp.h"
 #include "machine_regs.h"
@@ -214,8 +215,11 @@ static __attribute__((noreturn)) void start_image(const boot_flash_t *flash, uin
     put_number(slot);
     put_text(" version ");
     put_number(h.version);
-    put_text(r.confirmed ? " confirmed\r\n" : " on trial, tries left ");
-    if (!r.confirmed) {
+    /* If the record could not be written, this is the old image and the other one is on trial. */
+    const bool trial = !r.confirmed && r.slot == slot;
+    MAILBOX->slot = slot;
+    put_text(trial ? " on trial, tries left " : " confirmed\r\n");
+    if (trial) {
         put_number(r.tries);
         put_text("\r\n");
         /* An image on trial must prove itself before this runs out. */

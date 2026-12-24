@@ -31,7 +31,7 @@ bus-priority-queue-reversed|src/can_bus.c|if (arb_key(before) <= arb_key(f)) {|i
 bus-idle-ignores-queued-frames|src/can_bus.c|n->state != CAN_NODE_BUS_OFF \&\& n->tx_count > 0U) {|n->state != CAN_NODE_BUS_OFF \&\& 0) {
 isotp-sequence-number-wrong|src/isotp.c|it->tx_sn = (uint8_t)((it->tx_sn + 1U) & 0x0FU);|it->tx_sn = (uint8_t)((it->tx_sn + 1U) \& 0x07U);
 isotp-block-size-ignored|src/isotp.c|if (it->tx_bs != 0U) {|if (it->tx_bs != 0U \&\& 0) {
-isotp-stmin-ignored|src/isotp.c|it->tx_next_ms = now_ms + it->tx_stmin_ms;|it->tx_next_ms = now_ms;
+isotp-stmin-ignored|src/isotp.c|it->tx_next_ms = now_ms + ((it->tx_stmin_ms == 0U) ? 0U : it->tx_stmin_ms + 1U);|it->tx_next_ms = now_ms;
 i2c-arbitration-ignored|src/i2c.c|master_finish(m, CL_ERR_ARB_LOST); /* I sent 1, the wire says 0 */|(void)0;
 i2c-ack-polarity|src/i2c.c|m->slave_acked = !sda;|m->slave_acked = sda;
 i2c-no-repeated-start-wait|src/i2c.c|if (sda \&\& scl \&\& !m->bus_busy) {|if (sda \&\& scl) {

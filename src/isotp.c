@@ -219,7 +219,8 @@ static void on_first_frame(isotp_t *it, const can_frame_t *f, uint32_t now_ms) {
     }
     const size_t total = ((size_t)(f->data[0] & 0x0FU) << 8U) | f->data[1];
     const size_t first = (size_t)f->len - 2U;
-    if (total == 0U || total <= first) {
+    const size_t single = (f->len > 8U) ? first : 7U; /* most that a single frame can carry */
+    if (total <= single) {
         it->rx_ignored++; /* 0 means the 32-bit escape, which is not supported; and a message this
                              short would be an SF */
         return;
@@ -406,7 +407,8 @@ static void build_consecutive(isotp_t *it, can_frame_t *out, uint32_t now_ms) {
             return;
         }
     }
-    it->tx_next_ms = now_ms + it->tx_stmin_ms;
+    /* This frame may go out at the very end of the tick now_ms, so one more tick has to pass. */
+    it->tx_next_ms = now_ms + ((it->tx_stmin_ms == 0U) ? 0U : it->tx_stmin_ms + 1U);
 }
 
 bool isotp_fc_due(isotp_t *it, uint32_t now_ms) {
