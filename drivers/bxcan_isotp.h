@@ -40,8 +40,14 @@ cl_status_t bxcan_isotp_init(bxcan_isotp_t *l, bxcan_t *can, isotp_t *tp, bxcan_
  *   CL_ERR_TIMEOUT  no flow control, or frames were waiting and this node sent none for
  *                   timeout_ms. They are still queued: call bxcan_tx_flush before you go on.
  *   others          see isotp_tx_result
+ * bxcan_tx_flush also throws away a flow control for the other node, so its send can time out.
  * An error means "not known to have arrived". The message may still be complete at the other end.
  * Nothing else in the program may send with the tx_id of this endpoint.
+ *
+ * How a reception ends. If the driver may have missed a frame (FIFO or ring full, bus-off,
+ * bxcan_init), a message being received ends with CL_ERR_SEQ when the next frame comes, also if
+ * the lost frame was not part of it. ISO-TP alone cannot be sure to notice: its sequence number
+ * has 4 bits and it has no checksum.
  *
  * STmin: src/isotp.c counts the pause from the moment it hands out a frame. The frame may then
  * wait for the bus, so this layer counts again, from the moment the frame has been sent. It

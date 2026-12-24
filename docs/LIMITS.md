@@ -40,6 +40,7 @@ It ran against a fake controller and in Renode, never on a chip or a real bus. R
 - Lengths up to 4095 only (no 32-bit length escape).
 - STmin values in microseconds (0xF1 to 0xF9) are rounded up to 1 ms, and time is counted in whole milliseconds.
 - One message in each direction at a time, and one receive buffer: a second message is dropped (or answered with overflow) until the first is taken.
+- No checksum and no message number, because ISO-TP has none. If frames get lost at the right place and the layer below does not notice, the end of one message can be glued to another. The STM32 driver reports the losses it can see: [BXCAN.md](BXCAN.md#what-the-receiver-promises).
 - A receive-side WAIT flow control is never sent by this endpoint; it only reacts to WAIT from the peer.
 
 ## I2C

@@ -118,6 +118,10 @@ void isotp_tx_sent(isotp_t *it);
  * also if the last frame was already handed out. */
 void isotp_tx_fail(isotp_t *it, cl_status_t why);
 
+/* The layer below lost received frames. Ends a reception in progress with error `why`. A finished
+ * message stays. */
+void isotp_rx_fail(isotp_t *it, cl_status_t why);
+
 /* A finished message. CL_OK fills *data and *len (a view into rx_buf, valid until
  * isotp_rx_release). CL_AGAIN if none. */
 cl_status_t isotp_rx_take(const isotp_t *it, const uint8_t **data, size_t *len);

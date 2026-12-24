@@ -630,6 +630,91 @@ static void test_over_the_bus_with_bit_errors(void) {
     CHECK(n.bus.node[n.node_a].tx_errors == 6);
 }
 
+/* One received frame: control byte, second byte, and the rest filled up. */
+static void feed(isotp_t *it, uint8_t pci, uint8_t second, uint8_t fill, uint32_t now) {
+    can_frame_t f;
+    memset(&f, 0, sizeof(f));
+    f.id = it->cfg.rx_id;
+    f.len = 8;
+    memset(f.data, fill, 8);
+    f.data[0] = pci;
+    f.data[1] = second;
+    CHECK(isotp_on_frame(it, &f, now) == CL_OK);
+}
+
+/* The sender gave up its message and starts one that is too long for our buffer. The old
+ * reception is over. If it went on, a flow control still under way could make the sender go on
+ * too, and the new message's data would be glued to the old one. */
+static void test_too_long_message_ends_the_reception(void) {
+    static uint8_t buf[130];
+    const isotp_cfg_t c = cfg_for(0x7E8, 0x7E0, 8);
+    isotp_t it;
+    REQUIRE(isotp_init(&it, &c, buf, sizeof(buf)) == CL_OK);
+    feed(&it, 0x10, 125, 0xAA, 0);
+    for (unsigned k = 1; k <= 16U; k++) {
+        feed(&it, (uint8_t)(0x20U + k % 16U), 0xAA, 0xAA, 0);
+    }
+    REQUIRE(isotp_rx_state(&it) == ISOTP_RX_WAIT_CF);
+    feed(&it, 0x10, 200, 0xBB, 0);
+    CHECK(isotp_rx_state(&it) == ISOTP_RX_IDLE);
+    CHECK(isotp_rx_error(&it) == CL_ERR_OVERFLOW);
+    feed(&it, 0x21, 0xBB, 0xBB, 0);
+    const uint8_t *got = NULL;
+    size_t len = 0;
+    CHECK(isotp_rx_take(&it, &got, &len) == CL_AGAIN);
+
+    /* The same with a single frame, which is too long only for a tiny buffer. */
+    const isotp_cfg_t fd = cfg_for(0x7E8, 0x7E0, 64);
+    REQUIRE(isotp_init(&it, &fd, buf, 20) == CL_OK);
+    feed(&it, 0x10, 20, 0xAA, 0);
+    REQUIRE(isotp_rx_state(&it) == ISOTP_RX_WAIT_CF);
+    can_frame_t f;
+    memset(&f, 0, sizeof(f));
+    f.id = 0x7E0;
+    f.flags = CAN_FLAG_FD;
+    f.len = 32;
+    f.data[1] = 30;
+    CHECK(isotp_on_frame(&it, &f, 0) == CL_OK);
+    CHECK(isotp_rx_state(&it) == ISOTP_RX_IDLE);
+    CHECK(isotp_rx_error(&it) == CL_ERR_OVERFLOW);
+}
+
+/* "Go on" may only be sent for a reception that still runs. The sender would send the whole
+ * message to nobody and report success. */
+static void test_no_go_on_for_a_dead_reception(void) {
+    static uint8_t buf[130];
+    const isotp_cfg_t c = cfg_for(0x7E8, 0x7E0, 8);
+    isotp_t it;
+    can_frame_t out;
+    REQUIRE(isotp_init(&it, &c, buf, sizeof(buf)) == CL_OK);
+    feed(&it, 0x10, 100, 0xAA, 0); /* nobody polls until the time is up */
+    CHECK(isotp_poll(&it, c.timeout_ms + 1U, &out) == CL_AGAIN);
+    CHECK(isotp_rx_error(&it) == CL_ERR_TIMEOUT);
+
+    feed(&it, 0x10, 100, 0xAA, 500);
+    feed(&it, 0x03, 0xBB, 0xBB, 500); /* a single frame takes its place */
+    CHECK(isotp_rx_state(&it) == ISOTP_RX_READY);
+    CHECK(isotp_poll(&it, 500, &out) == CL_AGAIN);
+}
+
+/* Not a bug of this code but a limit of ISO-TP: there is no checksum and no message number, only
+ * a 4-bit sequence number. If three frames get lost at the right place and nobody notices, the
+ * receiver builds one message out of two. A program that must know needs its own checksum. */
+static void test_limit_of_the_sequence_number(void) {
+    static uint8_t buf[130];
+    const isotp_cfg_t c = cfg_for(0x7E8, 0x7E0, 8);
+    isotp_t it;
+    REQUIRE(isotp_init(&it, &c, buf, sizeof(buf)) == CL_OK);
+    feed(&it, 0x10, 20, 0xAA, 0);
+    feed(&it, 0x21, 0xAA, 0xAA, 0);
+    /* lost: the last frame of this message, and the first two of the next one */
+    feed(&it, 0x22, 0xBB, 0xBB, 0);
+    const uint8_t *got = NULL;
+    size_t len = 0;
+    REQUIRE(isotp_rx_take(&it, &got, &len) == CL_OK);
+    CHECK(len == 20 && got[12] == 0xAA && got[13] == 0xBB);
+}
+
 static void test_fd_over_the_bus(void) {
     static net_t n;
     static uint8_t msg[2000];
@@ -663,4 +748,7 @@ void run_isotp_tests(void) {
     RUN(test_over_the_bus_with_noise);
     RUN(test_over_the_bus_with_bit_errors);
     RUN(test_fd_over_the_bus);
+    RUN(test_too_long_message_ends_the_reception);
+    RUN(test_no_go_on_for_a_dead_reception);
+    RUN(test_limit_of_the_sequence_number);
 }

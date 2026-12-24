@@ -26,6 +26,7 @@ typedef struct {
     uint8_t flags; /* CAN_FLAG_EXT, CAN_FLAG_RTR */
     uint8_t len;
     uint8_t data[8];
+    bool after_gap; /* receive only: frames in front of this one may be missing */
 } bxcan_msg_t;
 
 typedef struct {
