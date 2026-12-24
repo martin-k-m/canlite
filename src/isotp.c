@@ -414,6 +414,10 @@ cl_status_t isotp_poll(isotp_t *it, uint32_t now_ms, can_frame_t *out) {
     if (it->rx_state == ISOTP_RX_WAIT_CF && time_after(now_ms, it->rx_deadline_ms)) {
         rx_abort(it, CL_ERR_TIMEOUT);
     }
+    /* No "go on" for a reception that has ended: the sender would send to nobody. */
+    if (it->fc_status == FC_CTS && it->rx_state != ISOTP_RX_WAIT_CF) {
+        it->fc_pending = false;
+    }
     /* a pending flow control goes before anything else */
     if (it->fc_pending) {
         const isotp_cfg_t *c = &it->cfg;
