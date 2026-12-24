@@ -247,7 +247,7 @@ The unit test counts are from a CI run on 23 Dec 2026 (GitHub Actions, ubuntu-la
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 171 tests, 626,484 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 172 tests, 626,495 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
