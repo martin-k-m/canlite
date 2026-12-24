@@ -226,6 +226,22 @@ static void test_boot_requests_out_of_place(void) {
     CHECK(boot_update_handle(&up, finish, 0U, resp) == 0U);
 }
 
+/* The switch was made, but our answer got lost, so the tester asks again. */
+static void test_boot_finish_sent_again(void) {
+    const uint8_t finish[1] = {0x37U};
+    uint8_t slot = 9U;
+    blank();
+    CHECK(install(1U) == 0U);
+    const uint32_t before = steps;
+    CHECK(ask(finish, 1U) == 0U && ask(finish, 1U) == 0U);
+    CHECK(steps == before); /* the record is not written again */
+    CHECK(boot_select(&fl, &slot) == CL_OK && slot == 0U && confirm(slot) == CL_OK);
+    /* Not for an update that never finished. */
+    CHECK(start(2U) == 0U);
+    CHECK(ask(finish, 1U) == BOOT_NRC_SEQUENCE);
+    CHECK(ask(finish, 1U) == BOOT_NRC_SEQUENCE);
+}
+
 static void test_boot_damaged_running_image_is_not_started(void) {
     uint8_t slot = 9U;
     blank();
@@ -247,5 +263,6 @@ void run_boot_tests(void) {
     RUN(test_boot_first_image_that_fails_can_be_replaced);
     RUN(test_boot_refuses_old_versions_and_bad_headers);
     RUN(test_boot_requests_out_of_place);
+    RUN(test_boot_finish_sent_again);
     RUN(test_boot_damaged_running_image_is_not_started);
 }
