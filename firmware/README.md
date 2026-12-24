@@ -72,7 +72,7 @@ make boot-test BOOT_TEST_ARGS="--stride 8"    # quick: every 8th step, and all s
 
 | Part | Where |
 |---|---|
-| Bootloader code (6,404 bytes) | 0x00000000 |
+| Bootloader code (6,580 bytes, gcc 13.2 in CI) | 0x00000000 |
 | The running firmware, copied from its slot | 0x20000000 |
 | Bootloader RAM | 0x20200000 |
 | Mailbox: a few words that survive a reset | 0x203FFF00 |

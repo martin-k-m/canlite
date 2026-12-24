@@ -181,6 +181,7 @@ Found by reading, then each one shown by a test that failed in CI before its fix
 - **Why the power cuts missed the first one:** the flash model has no sector that stays broken. 49,852 power cuts say nothing about that.
 - **Part of the first fix:** `boot_confirm` now takes the slot that runs. Without this, the old image could confirm the new one that never proved itself. The host test covers it. The broken sector was not tried in QEMU.
 - `make test`: 184 tests, 625,102 checks, 0 failures.
+- `make bxcan-size`: 6,884 bytes of flash for the driver and ISO-TP, 16 more than before.
 - `make boot-check`: the same numbers as before, also for the eight planted bugs.
 - The log in `docs/samples/can-bus-demo.log` showed the pause bug: two frames started 0.33 ms apart where the receiver had asked for a pause of 1 ms. It is made again with the fix. The copy in `tracelite/tests/data` is test input and stays as it was.
 - Laptop (Ubuntu in WSL2): `tools/vcan_demo.sh`, all 22 runs against the Linux kernel's ISO-TP pass. `tools/mutation-check.sh isotp-stmin-ignored`: caught. The other 37 were not run again.

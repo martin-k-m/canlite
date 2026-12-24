@@ -92,10 +92,10 @@ From `make bxcan-size` in CI: arm-none-eabi-gcc 13.2.1, `-O2`, Cortex-M4 without
 |---|---|---|
 | Driver, `bxcan.o` | 3,972 | 248 |
 | ISO-TP on the driver, `bxcan_isotp.o` | 1,040 | 112 |
-| ISO-TP, `isotp.o` | 1,856 | 96 |
-| Sum | 6,868 | 456 |
+| ISO-TP, `isotp.o` | 1,872 | 96 |
+| Sum | 6,884 | 456 |
 
-The driver also has 4 bytes of static RAM, a counter. The other two objects have none. You pass in the buffers. The test firmware uses 512 bytes for 32 received frames, 384 for 16 frames to send and 4,095 for one ISO-TP message. The whole tester program is 10,852 bytes of flash and 9,656 bytes of static RAM.
+The driver also has 4 bytes of static RAM, a counter. The other two objects have none. You pass in the buffers. The test firmware uses 512 bytes for 32 received frames, 384 for 16 frames to send and 4,095 for one ISO-TP message. The whole tester program is 10,868 bytes of flash and 9,656 bytes of static RAM.
 
 Stack frames of single functions (`-fstack-usage`), in bytes: `bxcan_init` 168, `bxcan_isotp_poll` 160, `tx_pump` 96, `bxcan_irq_rx0` 64, `bxcan_irq_tx` 40, `isotp_poll` 32, `bxcan_send` 32, `bxcan_poll` 24, `bxcan_irq_sce` 12. A frame does not include the functions it calls. The deepest call chain was not worked out, and the most stack used at run time was not measured.
 
