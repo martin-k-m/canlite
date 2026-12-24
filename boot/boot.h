@@ -107,6 +107,7 @@ cl_status_t boot_confirm(const boot_flash_t *f, uint8_t running);
 typedef struct {
     const boot_flash_t *flash;
     bool receiving;
+    bool finished;      /* the switch is made: say yes again if the tester asks again */
     uint8_t slot;       /* where the new image goes */
     uint8_t next_block; /* number we expect next */
     uint32_t total;     /* bytes announced: header and body */
