@@ -20,6 +20,29 @@ Files, in reading order: `drivers/bxcan_regs.h`, `bxcan.h`, `bxcan.c`, `bxcan_ri
 
 There is no malloc. The queues are arrays that the caller passes in.
 
+## How long may the main loop stay away?
+
+The interrupt copies each frame into the ring. The main loop empties the ring. If it is away too long, frames are dropped and counted in `rx_ring_full`.
+
+The worst case is a bus that is always busy with the shortest frames. A classic frame with an 11-bit id and no data is 44 bits when it needs no stuff bit. 3 bits of intermission follow. So one frame can arrive every **47 bit times**.
+
+A ring of N frames, empty when the main loop leaves, loses nothing if the loop is back within N x 47 bit times. The hardware FIFO adds nothing to this, because the interrupt keeps emptying it, also into a full ring.
+
+The interrupt has its own limit. The FIFO holds 3 frames, and the 4th overwrites one. So the handler must take the first frame within 3 x 47 bit times of the moment it arrived.
+
+| Bit rate | Main loop, ring of 32 (the firmware) | Interrupt latency, FIFO of 3 |
+|---|---|---|
+| 125 kbit/s | 12,032 us | 1,128 us |
+| 250 kbit/s | 6,016 us | 564 us |
+| 500 kbit/s | 3,008 us | 282 us |
+| 1 Mbit/s | 1,504 us | 141 us |
+
+Other ring sizes scale with N.
+
+Assumed: every frame passes the filters, the full 3-bit intermission is kept, emptying the ring takes no time, and in the first row the interrupt is served at once. **Interrupt latency, the time the handler takes and the time the main loop takes were not measured.** Nothing was run on a chip.
+
+The tests `test_shortest_frame_is_44_bits` and `test_rx_budget_*` in `tests/test_bxcan.c` check the 44 bits with the frame encoder, the limit on the ring at the edge (one frame later, one frame lost) and this table. The fake controller has no time, so the test hands it frames at the times above.
+
 ## Where the register facts come from
 
 - **Offsets and bit positions:** ST's CMSIS header `stm32f407xx.h`, release v2.6.12. `make bxcan-regs-check` fetches it by checksum and compares 186 values with ours. All match.
@@ -125,6 +148,7 @@ No. Nobody acknowledges, so its counter climbs by 8 per try. But an error-passiv
 - ISO-TP pauses (STmin) are kept from the end of one frame to the start of the next, and come out about one to two ticks too long. The wait for a flow control still starts when the frame before it is queued, not when it is sent.
 - There is no time limit for one frame. If nobody acknowledges in the middle of a long message, ISO-TP keeps saying "sending". The application must set its own limit, then call `bxcan_tx_flush` and `isotp_init`.
 - An overrun is counted once per event. Each event is at least one lost frame.
+- On bus-off a running ISO-TP send ends with `CL_ERR_BUS_OFF`. A message whose last frame was already queued still reads `CL_OK`, although bus-off throws the queue away: `CL_OK` means queued.
 - The queue is searched with interrupts off. It holds 32 frames at most. How long that takes on a chip was not measured.
 - Filters stop reception on CAN1 and CAN2 for a moment while they are written. Start CAN1 before CAN2. CAN2 was tested on the host only.
 - Calling `bxcan_init` again drops frames that were not sent, but up to three old frames in the receive FIFO are kept. The board code resets the peripheral first.

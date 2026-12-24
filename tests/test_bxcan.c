@@ -1372,6 +1372,79 @@ static void test_isotp_bus_off_with_a_frame_waiting(void) {
     CHECK(!ea.link.has_waiting);
 }
 
+/* ---- receive budget (docs/BXCAN.md, "How long may the main loop stay away?") ---- */
+
+/* Start of frame to start of the next: 44 bits of the shortest frame and 3 of intermission. */
+#define SHORTEST_PERIOD 47U
+
+static void test_shortest_frame_is_44_bits(void) {
+    static can_bits_t bits;
+    size_t shortest = CAN_BITS_MAX;
+    for (uint32_t id = 0; id <= CAN_ID_STD_MASK; id++) {
+        for (unsigned rtr = 0; rtr <= 1U; rtr++) {
+            const can_frame_t f = frame(id, rtr ? CAN_FLAG_RTR : 0U, 0, 0);
+            REQUIRE(can_encode_bits(&f, true, &bits) == CL_OK);
+            shortest = (bits.n < shortest) ? bits.n : shortest;
+        }
+    }
+    CHECK(shortest == 44U); /* so some frame needs no stuff bit at all */
+}
+
+/* Frames end at bit times 1, 48, 95, ... and the main loop empties the ring at time 0 and
+ * again at time `away`. The interrupt is served at once. Returns the frames that were lost. */
+static uint32_t lost_while_away(uint32_t cap, uint32_t away) {
+    static bxcan_msg_t ring[64];
+    fresh_start();
+    node_prepare(&na);
+    na.cfg.rx_buf = ring;
+    na.cfg.rx_cap = cap;
+    CHECK(bxcan_init(&na.can, &na.cfg) == CL_OK);
+    const can_frame_t f = frame(0x555, 0, 0, 0);
+    for (uint32_t end = 1; end < away; end += SHORTEST_PERIOD) {
+        (void)bxcan_model_rx(&na.hw, &f);
+        (void)serve(&na);
+    }
+    const bxcan_stats_t s = bxcan_get_stats(&na.can);
+    CHECK(s.rx_overruns == 0U); /* the FIFO does not help or hurt here */
+    return s.rx_ring_full;
+}
+
+static void test_rx_budget_of_the_main_loop(void) {
+    static const uint32_t caps[] = {8, 16, 32, 64};
+    for (size_t i = 0; i < sizeof(caps) / sizeof(caps[0]); i++) {
+        const uint32_t budget = caps[i] * SHORTEST_PERIOD; /* bit times */
+        CHECK(lost_while_away(caps[i], budget) == 0U);
+        CHECK(lost_while_away(caps[i], budget + 2U) == 1U);
+    }
+    /* The table in the docs, in microseconds. */
+    static const uint32_t rate[] = {125000, 250000, 500000, 1000000};
+    static const uint32_t loop32_us[] = {12032, 6016, 3008, 1504};
+    static const uint32_t irq_us[] = {1128, 564, 282, 141};
+    for (size_t i = 0; i < 4U; i++) {
+        CHECK(32U * SHORTEST_PERIOD * UINT64_C(1000000) / rate[i] == loop32_us[i]);
+        CHECK(3U * SHORTEST_PERIOD * UINT64_C(1000000) / rate[i] == irq_us[i]);
+    }
+}
+
+/* The interrupt is held off. Three more frames fit in the FIFO, the fourth overruns it. */
+static void test_rx_budget_of_the_interrupt(void) {
+    fresh_start();
+    node_start(&na);
+    const can_frame_t f = frame(0x555, 0, 0, 0);
+    for (unsigned i = 0; i < 3U; i++) {
+        (void)bxcan_model_rx(&na.hw, &f);
+    }
+    (void)serve(&na);
+    CHECK(bxcan_get_stats(&na.can).rx_overruns == 0U);
+    CHECK(bxcan_get_stats(&na.can).rx_frames == 3U);
+    for (unsigned i = 0; i < 4U; i++) {
+        (void)bxcan_model_rx(&na.hw, &f);
+    }
+    (void)serve(&na);
+    CHECK(bxcan_get_stats(&na.can).rx_overruns == 1U);
+    CHECK(bxcan_get_stats(&na.can).rx_frames == 6U);
+}
+
 void run_bxcan_tests(void) {
     RUN(test_timing_known_values);
     RUN(test_timing_refuses);
@@ -1414,4 +1487,7 @@ void run_bxcan_tests(void) {
     RUN(test_isotp_bus_off_mid_message);
     RUN(test_isotp_bus_off_waiting_for_flow_control);
     RUN(test_isotp_bus_off_with_a_frame_waiting);
+    RUN(test_shortest_frame_is_44_bits);
+    RUN(test_rx_budget_of_the_main_loop);
+    RUN(test_rx_budget_of_the_interrupt);
 }
