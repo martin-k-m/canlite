@@ -55,8 +55,8 @@ Before this goes on a board, compare `bxcan_regs.h` with RM0090, chapter "Contro
 
 | Check | Command | Result on 23 Dec 2026 |
 |---|---|---|
-| Host tests with ASan and UBSan | `make bxcan-test` | 31 tests, 54,165 checks, 0 failures |
-| Planted bugs | `make bxcan-mutants` | 48 of 48 caught |
+| Host tests with ASan and UBSan | `make bxcan-test` | 44 tests, 91,036 checks, 0 failures |
+| Planted bugs | `make bxcan-mutants` | 50 of 50 caught |
 | Ring buffer with two real threads, ThreadSanitizer | `make bxcan-ring` | 300,000 messages, no race. With the ordering taken out, the race is reported |
 | Registers against ST's header | `make bxcan-regs-check` | 186 compared, 0 different |
 | Two boards in Renode 1.17.1 | `make bxcan-renode` (runs in CI) | 1,706 frames on the hub, every check passed |

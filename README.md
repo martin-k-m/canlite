@@ -1,5 +1,22 @@
 # mkm-can
 
+## In two minutes
+
+CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN controller and a firmware update core. **None of it has run on a board.** The numbers below are from CI on 23 December 2026.
+
+| Result | Command |
+|---|---|
+| Firmware update: power cut at flash steps, 49,852 cuts (single and pairs), 0 bricked | `make boot-check` |
+| CAN response time bounds: 5,000 random sets, 42,213 messages, no simulated response above its bound | `make rta RTA_SETS=5000` |
+| STM32F4 CAN driver: 44 host tests against a fake controller, 50 of 50 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
+| Two emulated STM32F4 boards talk ISO-TP in Renode (1,706 frames), 5 of 5 planted bugs caught | `tools/fetch-renode.sh && make bxcan-renode` |
+
+One bug the tests found: after bus-off, an ISO-TP send could end as success although frames were dropped. The [failing test](tests/test_bxcan.c) went in first, then the fix.
+
+**Simulated:** the bus, the CAN controller, the flash chip and the boards. **Not done:** real hardware, real bus timing, interrupt latency, CAN-FD on the STM32 (the chip has none). See [docs/LIMITS.md](docs/LIMITS.md).
+
+## The longer version
+
 A small C library for CAN, CAN-FD style frames, ISO-TP, I2C and SPI, written the way firmware is written, with simulated buses to test it on.
 
 **Everything here is simulated. Nothing was run on a microcontroller, a real CAN transceiver, a bus analyser or any real I2C or SPI part. The firmware in [firmware/](firmware/README.md) runs on an emulated Cortex-M3 in QEMU, and the STM32F4 part on an emulated Cortex-M4 in Renode.** The one place it touches real software is Linux: the demo runs the ISO-TP code against the Linux kernel's own ISO-TP implementation over a virtual CAN interface (`vcan0`). A virtual interface carries whole frames, not bits and volts. See [docs/LIMITS.md](docs/LIMITS.md) for the full list of what is and is not modelled.
@@ -230,7 +247,7 @@ These ran on 21 Dec 2026 on Ubuntu (WSL2) with gcc 15.2, clang 21.1, cppcheck 2.
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 114 tests, 43,060 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 158 tests, 134,096 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
