@@ -92,7 +92,7 @@ typedef struct {
     unsigned started;
     unsigned judged;
     bool running;
-    unsigned acked; /* frames of the newest message that were acknowledged */
+    unsigned acked;       /* frames of the newest message that were acknowledged */
     unsigned quiet_polls; /* polls since the last sign of life of the running send */
     uint32_t quiet_from;  /* time of the first of them */
     /* as a receiver */
@@ -100,8 +100,8 @@ typedef struct {
     uint32_t why[WHY_COUNT];
     uint32_t old_ring_full; /* counted before the last restart */
     uint32_t old_dropped;
-    unsigned stalled;       /* ms until the main loop runs again */
-    unsigned irq_stalled;   /* ms until interrupts run again */
+    unsigned stalled;     /* ms until the main loop runs again */
+    unsigned irq_stalled; /* ms until interrupts run again */
     unsigned flushes;
 } side_t;
 
