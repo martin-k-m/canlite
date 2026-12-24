@@ -537,7 +537,9 @@ void bxcan_irq_rx0(bxcan_t *can) {
         bxcan_msg_t m;
         read_mailbox(&r->RX[0], &m);
         m.after_gap = can->rx_gap > 0U;
-        can->rx_gap -= m.after_gap ? 1U : 0U;
+        if (m.after_gap) {
+            can->rx_gap--;
+        }
         const bool stored = bxcan_ring_push(&can->rx, &m);
         bump(can, stored ? BXCAN_N_RX : BXCAN_N_RING_FULL);
         if (!stored && can->rx_gap == 0U) {
