@@ -33,10 +33,11 @@ static bool message_waits(const bxcan_isotp_t *l) {
     return l->has_waiting && (l->waiting.data[0] >> 4U) != 3U;
 }
 
-/* A "go on" is waiting, but its reception has ended. */
-static bool stale_go_on(const bxcan_isotp_t *l) {
-    return l->has_waiting && l->waiting.data[0] == 0x30U &&
-           isotp_rx_state(l->tp) != ISOTP_RX_WAIT_CF;
+/* A "go on" is waiting, but its reception has ended, or ends in the next isotp_poll. */
+static bool stale_go_on(const bxcan_isotp_t *l, uint32_t now_ms) {
+    const bool go_on = l->has_waiting && l->waiting.data[0] == 0x30U;
+    return go_on && (isotp_rx_state(l->tp) != ISOTP_RX_WAIT_CF ||
+                     (int32_t)(now_ms - l->tp->rx_deadline_ms) > 0);
 }
 
 /* Notice when the last consecutive frame has left. Reads the clock after looking, so the pause
@@ -132,7 +133,7 @@ cl_status_t bxcan_isotp_poll(bxcan_isotp_t *l, uint32_t now_ms) {
     }
     l->tp->tx_confirm = true; /* here and not in init, because isotp_init clears it */
     check_send(l, now_ms);
-    l->has_waiting = l->has_waiting && !stale_go_on(l);
+    l->has_waiting = l->has_waiting && !stale_go_on(l, now_ms);
     for (unsigned i = 0; i < MAX_TX_PER_POLL; i++) {
         /* isotp_poll hands out each frame once. If the driver is full, keep the frame. */
         track_gap(l);
