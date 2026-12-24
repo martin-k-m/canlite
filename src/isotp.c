@@ -409,6 +409,17 @@ static void build_consecutive(isotp_t *it, can_frame_t *out, uint32_t now_ms) {
     it->tx_next_ms = now_ms + it->tx_stmin_ms;
 }
 
+bool isotp_fc_due(isotp_t *it, uint32_t now_ms) {
+    if (it->rx_state == ISOTP_RX_WAIT_CF && time_after(now_ms, it->rx_deadline_ms)) {
+        rx_abort(it, CL_ERR_TIMEOUT);
+    }
+    /* No "go on" for a reception that has ended: the sender would send to nobody. */
+    if (it->fc_status == FC_CTS && it->rx_state != ISOTP_RX_WAIT_CF) {
+        it->fc_pending = false;
+    }
+    return it->fc_pending;
+}
+
 cl_status_t isotp_poll(isotp_t *it, uint32_t now_ms, can_frame_t *out) {
     if (it == NULL || out == NULL) {
         return CL_ERR_ARG;
@@ -417,15 +428,8 @@ cl_status_t isotp_poll(isotp_t *it, uint32_t now_ms, can_frame_t *out) {
     if (it->tx_state == ISOTP_TX_WAIT_FC && time_after(now_ms, it->tx_deadline_ms)) {
         tx_abort(it, CL_ERR_TIMEOUT);
     }
-    if (it->rx_state == ISOTP_RX_WAIT_CF && time_after(now_ms, it->rx_deadline_ms)) {
-        rx_abort(it, CL_ERR_TIMEOUT);
-    }
-    /* No "go on" for a reception that has ended: the sender would send to nobody. */
-    if (it->fc_status == FC_CTS && it->rx_state != ISOTP_RX_WAIT_CF) {
-        it->fc_pending = false;
-    }
     /* a pending flow control goes before anything else */
-    if (it->fc_pending) {
+    if (isotp_fc_due(it, now_ms)) {
         const isotp_cfg_t *c = &it->cfg;
         start_frame(c, out);
         out->data[0] = (uint8_t)((PCI_FC << 4U) | it->fc_status);

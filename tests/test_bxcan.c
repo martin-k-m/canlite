@@ -1802,6 +1802,52 @@ static void test_isotp_late_overflow_answer_is_dropped(void) {
     CHECK(!eb.link.has_waiting);
 }
 
+/* A flow control goes before a pause. But if its reception has ended, it is thrown away, and then
+ * the next frame of our own message must still keep the pause (STmin) that the other side asked
+ * for. The reception ends in the same poll (0), or its time is up while our frame waits for room
+ * in the driver (1). */
+static void test_isotp_dropped_go_on_keeps_the_pause(void) {
+    static const uint8_t msg[50] = {1, 2, 3};
+    for (unsigned how = 0; how < 2U; how++) {
+        both_endpoints();
+        CHECK(isotp_send(&eb.tp, msg, sizeof(msg), clock_ms) == CL_OK);
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        CHECK(send_one(&nb).data[0] == 0x10U);
+        feed_nb(0x30, 0, 5); /* go on, 5 ms between frames */
+        (void)serve(&nb);
+        for (uint32_t i = 0; how == 1U && i < TX_CAP; i++) {
+            CHECK(send_id(&nb, 0x100U + i, 0) == CL_OK);
+        }
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        REQUIRE(eb.tp.tx_pos == 13U && eb.link.has_waiting == (how == 1U));
+        clock_ms += 20;
+        feed_nb(0x10, 20, 0xAA);
+        if (how == 0U) {
+            feed_nb(0x01, 0xBB, 0xBB);
+        } else {
+            (void)serve(&nb);
+            CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+            CHECK(send_one(&nb).id == 0x100U); /* now there is room */
+            clock_ms += eb.tp.cfg.timeout_ms + 1U;
+        }
+        (void)serve(&nb);
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        CHECK(eb.tp.tx_pos == 13U); /* the second frame was not handed out */
+        can_frame_t f = send_one(&nb);
+        while (f.id < 0x7E8U) {
+            f = send_one(&nb);
+        }
+        CHECK(f.id == 0x7E8U && f.data[0] == 0x21U);
+        for (unsigned ms = 0; ms <= 5U; ms++) {
+            CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+            CHECK(bxcan_tx_idle(&nb.can));
+            clock_ms++;
+        }
+        CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+        CHECK(send_one(&nb).data[0] == 0x22U);
+    }
+}
+
 /* The receiver has 118 of 125 bytes. The sender gives up and starts another message, whose first
  * frame the receiver loses. The next frame has the sequence number that was due. ISO-TP cannot
  * tell, but the driver knows that something is missing. */
@@ -2154,6 +2200,7 @@ void run_bxcan_tests(void) {
     RUN(test_isotp_waiting_go_on_is_dropped);
     RUN(test_isotp_late_go_on_is_dropped);
     RUN(test_isotp_late_overflow_answer_is_dropped);
+    RUN(test_isotp_dropped_go_on_keeps_the_pause);
     RUN(test_isotp_lost_frame_ends_the_reception);
     RUN(test_isotp_lost_frame_behind_unread_ones);
     RUN(test_isotp_ok_only_if_all_frames_got_through);

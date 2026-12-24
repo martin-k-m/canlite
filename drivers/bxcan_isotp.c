@@ -50,9 +50,10 @@ static void track_gap(bxcan_isotp_t *l) {
     }
 }
 
-static bool must_pause(bxcan_isotp_t *l) {
+static bool must_pause(bxcan_isotp_t *l, uint32_t now_ms) {
     const isotp_t *tp = l->tp;
-    if (isotp_tx_state(tp) != ISOTP_TX_SEND_CF || tp->tx_stmin_ms == 0U || tp->fc_pending) {
+    if (isotp_tx_state(tp) != ISOTP_TX_SEND_CF || tp->tx_stmin_ms == 0U ||
+        isotp_fc_due(l->tp, now_ms)) {
         return false; /* no pause asked for, or a flow control has to go out first */
     }
     if (l->cf_out) {
@@ -139,7 +140,7 @@ cl_status_t bxcan_isotp_poll(bxcan_isotp_t *l, uint32_t now_ms) {
         track_gap(l);
         finish_if_sent(l);
         if (!l->has_waiting) {
-            if (must_pause(l)) {
+            if (must_pause(l, now_ms)) {
                 break;
             }
             if (isotp_poll(l->tp, now_ms, &l->waiting) != CL_OK) {
