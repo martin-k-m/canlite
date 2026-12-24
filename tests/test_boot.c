@@ -124,6 +124,39 @@ static void test_boot_rolls_back_after_three_tries(void) {
     CHECK(install(2U) == 0U); /* it may be tried again */
 }
 
+/* One record sector is broken: it cannot be erased any more. */
+static uint32_t broken_sector;
+
+static cl_status_t broken_erase(void *ctx, uint32_t addr) {
+    return (addr == broken_sector) ? CL_ERR_DEVICE : fl.erase(ctx, addr);
+}
+
+/* Both images are good. A record that cannot be written must not stop the device: it starts the
+ * old image. */
+static void test_boot_broken_record_sector_starts_the_old_image(void) {
+    boot_flash_t broken;
+    boot_header_t h;
+    for (unsigned used_up = 0; used_up < 2U; used_up++) {
+        for (unsigned sector = 0; sector < 2U; sector++) {
+            uint8_t slot = 9U;
+            blank();
+            CHECK(install(1U) == 0U && boot_select(&fl, &slot) == CL_OK);
+            CHECK(boot_confirm(&fl) == CL_OK && install(2U) == 0U);
+            for (unsigned i = 0; used_up == 1U && i < BOOT_TRIES; i++) {
+                CHECK(boot_select(&fl, &slot) == CL_OK && slot == 1U);
+            }
+            broken = fl;
+            broken.erase = broken_erase;
+            broken_sector = BOOT_RECORD_ADDR(sector);
+            for (unsigned i = 0; i < 6U; i++) {
+                CHECK(boot_select(&broken, &slot) == CL_OK);
+            }
+            CHECK(slot == 0U);
+            CHECK(boot_image_check(&fl, 0U, &h) == CL_OK && boot_image_check(&fl, 1U, &h) == CL_OK);
+        }
+    }
+}
+
 static void test_boot_no_update_while_an_image_is_on_trial(void) {
     uint8_t slot = 9U;
     blank();
@@ -202,6 +235,7 @@ void run_boot_tests(void) {
     RUN(test_nor_model_power_cut);
     RUN(test_boot_new_image_is_on_trial_until_confirmed);
     RUN(test_boot_rolls_back_after_three_tries);
+    RUN(test_boot_broken_record_sector_starts_the_old_image);
     RUN(test_boot_no_update_while_an_image_is_on_trial);
     RUN(test_boot_first_image_that_fails_can_be_replaced);
     RUN(test_boot_refuses_old_versions_and_bad_headers);
