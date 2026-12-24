@@ -198,7 +198,7 @@ static void on_single_frame(isotp_t *it, const can_frame_t *f) {
         return;
     }
     if (n > it->rx_cap) {
-        it->rx_error = CL_ERR_OVERFLOW;
+        rx_abort(it, CL_ERR_OVERFLOW); /* also ends a half-received message */
         return;
     }
     memcpy(it->rx_buf, &f->data[off], n);
@@ -221,6 +221,9 @@ static void on_first_frame(isotp_t *it, const can_frame_t *f, uint32_t now_ms) {
     if (it->rx_state == ISOTP_RX_READY || total > it->rx_cap) {
         if (it->rx_state == ISOTP_RX_READY) {
             it->rx_dropped++;
+        } else if (it->rx_state == ISOTP_RX_WAIT_CF) {
+            /* The sender gave up the old message. Its frames must not mix with the new ones. */
+            rx_abort(it, CL_ERR_OVERFLOW);
         }
         it->fc_pending = true;
         it->fc_status = FC_OVFLW;
