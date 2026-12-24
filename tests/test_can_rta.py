@@ -36,6 +36,15 @@ class OnPaper(unittest.TestCase):
         with self.assertRaises(ValueError):
             can_rta.response_bound(table([2.5, 3.25, 3.25]), 2, 8000)
 
+    def test_exactly_full_bus_with_inexact_floats(self):
+        # These add to exactly 1, but to 0.9999999999999999 as floats. It used to
+        # pass the overload check and, with a lower message to block, never finish.
+        load = [(1, 3), (1, 27), (1, 45), (1, 38), (1, 53), (1, 22), (772774, 1495395)]
+        msgs = [can_rta.Message(i, False, 7, p, 0, c) for i, (c, p) in enumerate(load)]
+        msgs.append(can_rta.Message(len(load), False, 7, 10**9, 0, 1))
+        with self.assertRaises(ValueError):
+            can_rta.response_bound(msgs, len(load) - 1, 1)
+
     def test_jitter(self):
         # By hand. High: period 10, jitter 4. Low: 3 ms long, so both can be queued at 0
         # and high again at 6. Low starts at 2 and ends at 5.

@@ -77,6 +77,14 @@ class TimeOrderRule {
     std::size_t reported_{0};
 };
 
+// One id is one stream per interface and frame format: 0x100 on can0, 0x100 on can1 and the
+// 29-bit 0x100 are different messages, so the rate and period rules count them apart.
+struct Stream {
+    Name iface;
+    bool extended{false};
+    auto operator<=>(const Stream &) const = default;
+};
+
 // A CAN id appeared too often inside a sliding window.
 class CanRateRule {
   public:
@@ -88,10 +96,13 @@ class CanRateRule {
     }
 
   private:
-    struct State {
-        RateLimit limit;
+    struct Seen {
         RingBuffer<Timestamp, RateLimit::kMaxCount + 1> times;
         bool over{false};
+    };
+    struct State {
+        RateLimit limit;
+        std::map<Stream, Seen> streams;
     };
     std::vector<State> states_;
 };
@@ -107,8 +118,7 @@ class CanPeriodRule {
   private:
     struct State {
         PeriodSpec spec;
-        std::optional<Timestamp> last;
-        std::uint64_t frames{0};
+        std::map<Stream, Timestamp> last;
     };
     std::vector<State> states_;
     Timestamp log_end_{};

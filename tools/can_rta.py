@@ -12,6 +12,7 @@ All times are whole nanoseconds. A response time runs from the event that asks f
 the message to the end of its frame, 3 bits of intermission included.
 """
 from dataclasses import dataclass
+from fractions import Fraction
 
 
 ERROR_BITS = 31    # longest error signalling and recovery, in bit times
@@ -75,7 +76,8 @@ def response_bound(messages, index, bit, errors=0):
     me = messages[index]
     higher = messages[:index]
     lower = messages[index + 1:]
-    if utilisation(higher + [me]) >= 1:
+    # Exact: as floats, a load of exactly 1 can add to 0.999..., and then busy never stops.
+    if sum(Fraction(m.c, m.period) for m in higher + [me]) >= 1:
         raise ValueError("this message and those above it need the whole bus: no bound")
 
     # A frame on the wire is never interrupted, so one lower frame can be in the way.

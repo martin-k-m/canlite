@@ -31,22 +31,23 @@ void StatsRule::on_event(const Event &event, FindingSink &) {
         ++state_notes_;
     } else if (const auto *i2c = std::get_if<I2cEvent>(&event)) {
         ++i2c_events_;
+        Transaction &now = current_[i2c->bus];
         switch (i2c->kind) {
         case I2cKind::Address: {
-            current_addr_ = i2c->value;
-            current_read_ = i2c->read;
+            now.addr = i2c->value;
+            now.read = i2c->read;
             I2cAddressStats &a = i2c_addresses_[i2c->value];
             ++a.transactions;
             if (!i2c->ack) {
                 ++a.nacked;
-                current_addr_.reset(); // nothing will follow
+                now.addr.reset(); // nothing will follow
             }
             break;
         }
         case I2cKind::Data:
-            if (current_addr_.has_value()) {
-                I2cAddressStats &a = i2c_addresses_[*current_addr_];
-                if (current_read_) {
+            if (now.addr.has_value()) {
+                I2cAddressStats &a = i2c_addresses_[*now.addr];
+                if (now.read) {
                     ++a.bytes_read;
                 } else if (i2c->ack) {
                     ++a.bytes_written;
@@ -54,7 +55,7 @@ void StatsRule::on_event(const Event &event, FindingSink &) {
             }
             break;
         case I2cKind::Stop:
-            current_addr_.reset();
+            now.addr.reset();
             break;
         case I2cKind::Start:
         case I2cKind::RepeatedStart:

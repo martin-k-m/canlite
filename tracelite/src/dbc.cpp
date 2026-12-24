@@ -10,6 +10,36 @@
 
 namespace tl {
 
+// The length of the UTF-8 sequence that `s` starts with, or 0 if it does not start with one.
+std::size_t utf8_length(std::string_view s) noexcept {
+    const auto byte = [&](std::size_t i) { return static_cast<unsigned char>(s[i]); };
+    const unsigned char b = byte(0);
+    std::size_t n = 0;
+    if (b < 0x80) {
+        n = 1;
+    } else if (b >= 0xC2 && b <= 0xDF) {
+        n = 2;
+    } else if (b >= 0xE0 && b <= 0xEF) {
+        n = 3;
+    } else if (b >= 0xF0 && b <= 0xF4) {
+        n = 4;
+    }
+    if (n == 0 || n > s.size()) {
+        return 0;
+    }
+    for (std::size_t i = 1; i < n; ++i) {
+        if ((byte(i) & 0xC0U) != 0x80U) {
+            return 0;
+        }
+    }
+    // overlong forms, surrogates and values above U+10FFFF are not UTF-8 either
+    if ((b == 0xE0 && byte(1) < 0xA0) || (b == 0xED && byte(1) >= 0xA0) ||
+        (b == 0xF0 && byte(1) < 0x90) || (b == 0xF4 && byte(1) >= 0x90)) {
+        return 0;
+    }
+    return n;
+}
+
 namespace {
 
 // Words that start a section of a DBC file. Any of them ends a BO_ block.
@@ -137,36 +167,6 @@ class Cursor {
   private:
     std::string_view rest_;
 };
-
-// The length of the UTF-8 sequence that `s` starts with, or 0 if it does not start with one.
-std::size_t utf8_length(std::string_view s) noexcept {
-    const auto byte = [&](std::size_t i) { return static_cast<unsigned char>(s[i]); };
-    const unsigned char b = byte(0);
-    std::size_t n = 0;
-    if (b < 0x80) {
-        n = 1;
-    } else if (b >= 0xC2 && b <= 0xDF) {
-        n = 2;
-    } else if (b >= 0xE0 && b <= 0xEF) {
-        n = 3;
-    } else if (b >= 0xF0 && b <= 0xF4) {
-        n = 4;
-    }
-    if (n == 0 || n > s.size()) {
-        return 0;
-    }
-    for (std::size_t i = 1; i < n; ++i) {
-        if ((byte(i) & 0xC0U) != 0x80U) {
-            return 0;
-        }
-    }
-    // overlong forms, surrogates and values above U+10FFFF are not UTF-8 either
-    if ((b == 0xE0 && byte(1) < 0xA0) || (b == 0xED && byte(1) >= 0xA0) ||
-        (b == 0xF0 && byte(1) < 0x90) || (b == 0xF4 && byte(1) >= 0x90)) {
-        return 0;
-    }
-    return n;
-}
 
 // Units get printed, so make them safe to print: valid UTF-8 and no control characters. DBC
 // files are often Latin-1, where the degree sign is the single byte 0xB0; convert such bytes.

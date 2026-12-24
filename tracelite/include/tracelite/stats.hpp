@@ -120,9 +120,13 @@ class StatsRule {
     Timestamp first_{};
     Timestamp last_{};
     bool any_{false};
-    // I2C transaction in progress, per the last ADDR seen (one bus is assumed for the table)
-    std::optional<std::uint8_t> current_addr_;
-    bool current_read_{false};
+    // I2C transaction in progress on each bus, per the last ADDR seen there. The table itself
+    // is by address, over all buses.
+    struct Transaction {
+        std::optional<std::uint8_t> addr;
+        bool read{false};
+    };
+    std::map<Name, Transaction> current_;
 };
 
 } // namespace tl
