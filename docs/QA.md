@@ -110,3 +110,11 @@ CI only (GitHub Actions, ubuntu-latest).
 - `make bxcan-ring` failed once in CI on unchanged ring code: ThreadSanitizer did not report the planted ordering bug in that run. The planted bug now gets 10 tries. The real ring still runs once, so a clean run is evidence and not proof.
 - `make bxcan-size`: 6,460 bytes of flash for the driver and ISO-TP. The table is in BXCAN.md.
 - Not run for this change: `make coverage`, `make mutation`, `make fuzz`, the vcan demo (no vcan on the runner).
+
+## 23 December 2026: check against the STM32F446 manual
+
+A reading of documents, done with Claude Code. Nothing ran on a board. The result is in [BXCAN.md](BXCAN.md), "Check against the STM32F446 documents".
+
+- One driver bug found: after `bxcan_init` during bus-off, the driver did not wait for the running recovery. The test went in first and failed in CI (6 checks), then the fix.
+- `make test`: 172 tests, 626,495 checks, 0 failures. `make bxcan-test bxcan-mutants`: 57 tests, 583,415 checks, 0 failures; 64 of 64 planted bugs caught. CI only.
+- `make bxcan-size`: 6,468 bytes of flash for the driver and ISO-TP, 8 more than before.

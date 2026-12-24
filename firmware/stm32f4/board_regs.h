@@ -1,7 +1,7 @@
 /* The few registers around the CAN controller that this firmware touches.
  * Addresses, offsets and bits are compared with ST's stm32f407xx.h (v2.6.12) by
  * `make bxcan-regs-check`. SysTick and NVIC belong to the Arm core and are not in that
- * header; their addresses are from memory of the Armv7-M manual and work in Renode. */
+ * header; their addresses were checked in ST's PM0214 Rev 10, 4.3 and 4.5. */
 #ifndef BOARD_REGS_H
 #define BOARD_REGS_H
 
