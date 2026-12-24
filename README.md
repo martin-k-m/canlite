@@ -8,7 +8,7 @@ CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN
 |---|---|
 | Firmware update core: 49,852 simulated power cuts (single and in pairs), 0 bricked | `make boot-check` |
 | CAN response time bounds: 5,000 random sets, 42,213 messages, no simulated response above its bound | `make rta RTA_SETS=5000` |
-| STM32F4 CAN driver: 61 host tests against a fake controller, 71 of 71 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
+| STM32F4 CAN driver: 62 host tests against a fake controller, 72 of 72 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
 | ISO-TP between two nodes on the fake controller under random faults: 100,000 seeded runs, 3 bugs found and fixed | `make isotp-adversary` |
 | Two emulated STM32F4 boards talk ISO-TP in Renode (1,706 frames), 5 of 5 planted bugs caught | `tools/fetch-renode.sh && make bxcan-renode` |
 
@@ -248,7 +248,7 @@ The unit test counts are from a CI run on 24 Dec 2026 (GitHub Actions, ubuntu-la
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 179 tests, 624,931 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 180 tests, 624,942 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
