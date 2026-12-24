@@ -60,9 +60,9 @@ make rtos-test             # 13 tests in QEMU
 To change the temperature while it runs, press Ctrl-A then c for QEMU's monitor, type
 `qom-set /machine/peripheral/sensor temperature 23500` (milli-degrees), and press Ctrl-A then c to go back.
 
-## The bootloader and updates over CAN
+## The bootloader: emulated Cortex-M3, CAN frames over a UART
 
-`firmware/boot/` holds a bootloader and what the firmware needs to be an updatable image. The logic is in `boot/` and is the same code that the host tests run.
+`firmware/boot/` holds a bootloader and what the firmware needs to be an updatable image. The logic is in `boot/` and is the same code that the host tests run. This is not an STM32F4 bootloader: it was never joined to the driver in `drivers/bxcan.c`.
 
 ```sh
 make boot         # bootloader.elf and four images: versions 1, 2, 3 and a version 2 that hangs

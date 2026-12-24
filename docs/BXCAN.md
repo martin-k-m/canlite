@@ -20,6 +20,8 @@ Files, in reading order: `drivers/bxcan_regs.h`, `bxcan.h`, `bxcan.c`, `bxcan_ri
 
 There is no malloc. The queues are arrays that the caller passes in.
 
+The bootloader in this repository does not use this driver. It is for an emulated Cortex-M3 and gets its CAN frames as text over a UART.
+
 ## How long may the main loop stay away?
 
 The interrupt copies each frame into the ring. The main loop empties the ring. If it is away too long, frames are dropped and counted in `rx_ring_full`.

@@ -2,11 +2,11 @@
 
 ## In two minutes
 
-CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN controller and a firmware update core. **None of it has run on a board.** The numbers below are from CI on 23 and 24 December 2026.
+CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN controller, and a bootloader for an emulated Cortex-M3 that gets its CAN frames over a UART. The bootloader and the STM32F4 driver are separate and were never joined. **None of it has run on a board.** The numbers below are from CI on 23 and 24 December 2026.
 
 | Result | Command |
 |---|---|
-| Firmware update core: 49,852 simulated power cuts (single and in pairs), 0 bricked | `make boot-check` |
+| Bootloader for an emulated Cortex-M3, CAN frames over a UART. Its update core on a flash model: 49,852 simulated power cuts (single and in pairs), 0 bricked | `make boot-check` |
 | CAN response time bounds: 5,000 random sets, 42,213 messages, no simulated response above its bound | `make rta RTA_SETS=5000` |
 | STM32F4 CAN driver: 63 host tests against a fake controller, 73 of 73 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
 | ISO-TP between two nodes on the fake controller under random faults: 100,000 seeded runs, 4 bugs found and fixed | `make isotp-adversary` |
@@ -102,7 +102,7 @@ Both run on simulated buses and logs, not on hardware.
 | Temperature sensor | An I2C sensor model (TMP102 registers, checked against the TI datasheet) and a firmware-style driver | `models/temp_model.c`, `drivers/temp_sensor.c` |
 | CAN response times | Python: the longest time each CAN message can take (Davis et al. 2007), checked against the simulated bus | `tools/can_rta.py`, `tools/can_rta_check.py` |
 | FreeRTOS firmware (QEMU) | Tasks, a queue, a UART interrupt and console, own startup code and linker script, the CAN and I2C code on an emulated Cortex-M3, gdb walkthrough, tests in QEMU | `firmware/`, `tools/qemu_test.py` |
-| Firmware update | Bootloader core with two image slots, trial and rollback; an update protocol over ISO-TP; tested by cutting the power at every flash step | `boot/`, `firmware/boot/`, `models/nor_model.c`, `tools/boot_check.py` |
+| Firmware update | Bootloader for an emulated Cortex-M3, with CAN frames over a UART: two image slots, trial and rollback, and an update protocol over ISO-TP. Tested by cutting the power at every flash step | `boot/`, `firmware/boot/`, `models/nor_model.c`, `tools/boot_check.py` |
 | STM32F4 CAN driver | Register-level bxCAN driver: bit timing, filters, mailbox priorities, interrupt to ring buffer, bus-off recovery, ISO-TP on top. Tested against a fake controller and with two boards in the Renode emulator, never on a board. [docs/BXCAN.md](docs/BXCAN.md) | `drivers/bxcan.c`, `firmware/stm32f4/` |
 | SPI flash | A NOR flash model (Winbond W25Q JV family commands, checked against a datasheet; program only clears bits, erase, busy bit) and a firmware-style driver | `models/flash_model.c`, `drivers/spi_flash.c` |
 
@@ -132,7 +132,7 @@ A node sends frame `0x100` every 10 ms. A tester sends a 20-byte ISO-TP request 
 (0.030524) can0 7E0#1014222324252627      first frame: 0x10 0x14 = 20 bytes in total
 (0.030760) can0 7E8#300301CCCCCCCCCC      flow control: go, 3 frames per block, 1 ms apart
 (0.030990) can0 7E0#2128292A2B2C2D2E      consecutive frame 1
-(0.031320) can0 7E0#222F303132333435      consecutive frame 2
+(0.032320) can0 7E0#222F303132333435      consecutive frame 2
 (0.090328) can0 20000088#0000000000000000 error frame (a flipped bit was caught)
 (0.133454) can0 20000088#0000000000000000
 # (0.133454) can0 node 0 is now error-passive
@@ -271,9 +271,9 @@ Not covered: error rates, CAN-FD, remote frames, real controllers. See [docs/LIM
 
 ## Firmware update that survives power loss
 
-A bootloader for the emulated Cortex-M3 receives a new image of the FreeRTOS firmware over ISO-TP on CAN. It writes the image to the slot that is not in use, reads it back, checks header, size, version and CRC-32, and only then switches. The new firmware must confirm that it works (a temperature has travelled from the sensor over I2C and CAN). If it does not confirm in three starts, the bootloader goes back to the old one.
+A bootloader for an emulated Cortex-M3 receives a new image of the FreeRTOS firmware over ISO-TP. The CAN frames travel as text over a UART, because this machine has no CAN controller. It writes the image to the slot that is not in use, reads it back, checks header, size, version and CRC-32, and only then switches. The new firmware must confirm that it works (a temperature has travelled from the sensor over I2C and CAN). If it does not confirm in three starts, the bootloader goes back to the old one.
 
-**This is an emulator and a flash model, not a chip. The CRC finds damage; it is not a signature, so nothing here stops someone from installing their own firmware.** This machine has no CAN controller, so in QEMU the CAN frames travel as text over a UART.
+**This is an emulator and a flash model, not a chip. The CRC finds damage; it is not a signature, so nothing here stops someone from installing their own firmware.** It is not a bootloader for the STM32F4 and does not use the STM32F4 driver.
 
 ![Which firmware runs after a power cut in each flash step, and what the planted bugs do](docs/boot-check.svg)
 
@@ -307,7 +307,7 @@ The unit test counts are from a CI run on 24 Dec 2026 (GitHub Actions, ubuntu-la
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 181 tests, 625,016 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 184 tests, 625,102 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
@@ -331,7 +331,7 @@ tests/             unit tests and a tiny test harness (minitest.h)
 fuzz/              fuzz target, replay tool, recorded corpus
 examples/          demos and the diagram printer
 boot/              bootloader core: slots, record, update protocol
-firmware/          FreeRTOS firmware for QEMU (Cortex-M3); boot/ has the bootloader
+firmware/          FreeRTOS firmware for QEMU (Cortex-M3); boot/ has the bootloader (CAN frames over a UART)
 tools/             CAN response time analysis, vcan demo, mutation check, coverage summary, QEMU tests
 docs/              DESIGN, LIMITS, TRACE-FORMAT, QA, sample logs
 ```

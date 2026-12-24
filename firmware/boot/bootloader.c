@@ -1,9 +1,10 @@
 /* The bootloader. It runs first after every reset and does one of two things:
  *   start the image that boot_select() picks, or
- *   wait for a new image over ISO-TP on CAN.
+ *   wait for a new image over ISO-TP, in CAN frames that come over a UART.
  *
- * This machine has no CAN controller. CAN frames come and go as text on UART1, in the
- * "slcan" format that serial CAN adapters use: t7E0 8 0211... and a carriage return.
+ * It is for an emulated Cortex-M3 in QEMU, not for the STM32F4. This machine has no CAN
+ * controller. CAN frames come and go as text on UART1, in the "slcan" format that serial CAN
+ * adapters use: t7E0 8 0211... and a carriage return.
  */
 #include "canlite/isotp.h"
 #include "machine_regs.h"
