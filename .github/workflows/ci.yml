@@ -92,3 +92,12 @@ jobs:
         with:
           name: bxcan-renode
           path: build/renode/*.log
+
+  # ISO-TP between two nodes on the fake controller while random things go wrong. No hardware.
+  isotp-adversary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Random faults, checked against the frames on the wire
+        run: make isotp-adversary
