@@ -1745,11 +1745,28 @@ static void test_isotp_waiting_go_on_is_dropped(void) {
     CHECK(isotp_rx_state(&eb.tp) == ISOTP_RX_READY);
 }
 
+/* There is room for it again, but too late: the time for its reception is up. */
+static void test_isotp_late_go_on_is_dropped(void) {
+    both_endpoints();
+    for (uint32_t i = 0; i < TX_CAP; i++) {
+        CHECK(send_id(&nb, 0x100U + i, 0) == CL_OK);
+    }
+    feed_nb(0x10, 100, 0xAA);
+    (void)serve(&nb);
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    REQUIRE(eb.link.has_waiting);
+    CHECK(send_one(&nb).id == 0x100U);
+    clock_ms += eb.tp.cfg.timeout_ms + 1U;
+    CHECK(bxcan_isotp_poll(&eb.link, clock_ms) == CL_OK);
+    CHECK(isotp_rx_error(&eb.tp) == CL_ERR_TIMEOUT);
+    CHECK(!bxcan_tx_has(&nb.can, 0x7E8, 0));
+}
+
 /* The receiver has 118 of 125 bytes. The sender gives up and starts another message, whose first
  * frame the receiver loses. The next frame has the sequence number that was due. ISO-TP cannot
  * tell, but the driver knows that something is missing. */
 static void test_isotp_lost_frame_ends_the_reception(void) {
-    for (unsigned how = 0; how < 4U; how++) {
+    for (unsigned how = 0; how < 5U; how++) {
         both_endpoints();
         feed_nb(0x10, 125, 0xAA);
         for (unsigned k = 1; k <= 16U; k++) {
@@ -1783,8 +1800,17 @@ static void test_isotp_lost_frame_ends_the_reception(void) {
             feed_nb(0x10, 125, 0xBB);
             (void)serve(&nb);
             CHECK(bxcan_init(&nb.can, &nb.cfg) == CL_OK);
-        } else { /* off the bus, and another node acknowledges */
+        } else if (how == 3U) { /* off the bus, and another node acknowledges */
             bus_off_and_back(&nb);
+        } else { /* the same, but bxcan_poll has not seen yet that we are back */
+            bxcan_model_set_counters(&nb.hw, 256, 0);
+            (void)serve(&nb);
+            CHECK(bxcan_poll(&nb.can) == CL_ERR_BUS_OFF);
+            CHECK(bxcan_recover(&nb.can) == CL_OK);
+            for (unsigned i = 0; i < 20U; i++) {
+                CHECK(bxcan_poll(&nb.can) == CL_AGAIN);
+            }
+            bxcan_model_quiet(&nb.hw, 128);
         }
         feed_nb(0x21, 0xBB, 0xBB);
         (void)serve(&nb);
@@ -1793,6 +1819,7 @@ static void test_isotp_lost_frame_ends_the_reception(void) {
         size_t len = 0;
         CHECK(isotp_rx_take(&eb.tp, &got, &len) == CL_AGAIN);
         CHECK(isotp_rx_error(&eb.tp) == CL_ERR_SEQ);
+        CHECK(bxcan_poll(&nb.can) == CL_OK);
         next_message_works();
     }
 }
@@ -2047,6 +2074,7 @@ void run_bxcan_tests(void) {
     RUN(test_isotp_blocked_flow_control_times_out);
     RUN(test_isotp_empty_flush_is_harmless);
     RUN(test_isotp_waiting_go_on_is_dropped);
+    RUN(test_isotp_late_go_on_is_dropped);
     RUN(test_isotp_lost_frame_ends_the_reception);
     RUN(test_isotp_ok_only_if_all_frames_got_through);
     RUN(test_shortest_frame_is_44_bits);
