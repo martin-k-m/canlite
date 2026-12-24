@@ -24,8 +24,9 @@ cl_status_t bxcan_isotp_init(bxcan_isotp_t *l, bxcan_t *can, isotp_t *tp, bxcan_
                              void *ctx);
 
 /* Move what can be moved, then return. Call it often: every millisecond or after WFI.
- * CL_OK, or CL_ERR_BUS_OFF if a frame could not be handed over; that frame is dropped and
- * ISO-TP will report a timeout.
+ * CL_OK, or CL_ERR_BUS_OFF. A send that is running when the node is bus-off ends at once with
+ * isotp_tx_result() == CL_ERR_BUS_OFF. A message being received ends by timeout. Call it in the
+ * same loop as bxcan_poll: a bus-off that begins and ends between two calls is not seen.
  *
  * STmin: src/isotp.c counts the pause from the moment it hands out a frame. The frame may then
  * wait for the bus, so this layer counts again, from the moment the frame has been sent. It
