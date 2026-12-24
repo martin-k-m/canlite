@@ -6,7 +6,7 @@ CAN bus code in C: frames, a bus simulator, ISO-TP, a driver for the STM32F4 CAN
 
 | Result | Command |
 |---|---|
-| Firmware update: power cut at flash steps, 49,852 cuts (single and pairs), 0 bricked | `make boot-check` |
+| Firmware update core: 49,852 simulated power cuts (single and in pairs), 0 bricked | `make boot-check` |
 | CAN response time bounds: 5,000 random sets, 42,213 messages, no simulated response above its bound | `make rta RTA_SETS=5000` |
 | STM32F4 CAN driver: 44 host tests against a fake controller, 50 of 50 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
 | Two emulated STM32F4 boards talk ISO-TP in Renode (1,706 frames), 5 of 5 planted bugs caught | `tools/fetch-renode.sh && make bxcan-renode` |
