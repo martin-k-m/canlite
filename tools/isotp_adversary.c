@@ -628,10 +628,12 @@ static void check_go_on(const side_t *s, uint32_t seq) {
 static void poll_isotp(side_t *s) {
     const uint32_t seq = s->can.next_seq;
     (void)bxcan_isotp_poll(&s->link, clock_ms);
+    /* The timeout is counted from poll to poll. One poll sees that a pause has begun, one hands
+     * over the next frame, one starts the time, one ends it, and each can be 150 ms late. */
     s->quiet_from = (s->quiet_polls == 0U) ? clock_ms : s->quiet_from;
     s->quiet_polls++;
-    if (s->running && isotp_tx_state(&s->tp) != ISOTP_TX_IDLE && s->quiet_polls > 3U &&
-        clock_ms - s->quiet_from > 3U * TIMEOUT_MS) {
+    if (s->running && isotp_tx_state(&s->tp) != ISOTP_TX_IDLE && s->quiet_polls > 4U &&
+        clock_ms - s->quiet_from > 7U * TIMEOUT_MS) {
         broken("send_never_ends", s);
     }
     check_go_on(s, seq);
@@ -709,7 +711,7 @@ static void tick(bool may_send) {
     total.both += (side[0].running && side[1].running) ? 1U : 0U;
     unplugged -= (unplugged > 0U) ? 1U : 0U;
     if (unplugged == 0U && chance(plan.unplug)) {
-        unplugged = 1U + below(300);
+        unplugged = 1U + below(1000);
         total.unplugs++;
     }
     for (unsigned n = 0; n < NODES; n++) {
