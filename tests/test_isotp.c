@@ -160,7 +160,7 @@ static void test_block_size_and_stmin(void) {
         }
         if (p.log[i].data[0] >> 4 == 2) {
             if (cfs % 4U != 0U) {
-                CHECK(p.log_ms[i] - last_cf_ms >= 5); /* STmin inside a block */
+                CHECK(p.log_ms[i] - last_cf_ms > 5); /* STmin inside a block */
             }
             last_cf_ms = p.log_ms[i];
             cfs++;
@@ -226,7 +226,8 @@ static void test_sender_stops_after_a_block_and_waits(void) {
 }
 
 static void test_stmin_decoding(void) {
-    /* Feed a sender hand-made flow control frames and look at the gaps. */
+    /* Feed a sender hand-made flow control frames and look at the gaps. The clock counts whole
+     * ms. A gap of n ticks can be as short as just over n - 1 ms, so n ms need n + 1 ticks. */
     static const struct {
         uint8_t stmin;
         uint32_t gap;
@@ -255,7 +256,7 @@ static void test_stmin_decoding(void) {
         while (isotp_poll(&a, t, &f) == CL_AGAIN && t < 10000) {
             t++;
         }
-        CHECK(t - 10 == cases[k].gap);
+        CHECK(t - 10 == ((cases[k].gap == 0U) ? 0U : cases[k].gap + 1U));
     }
 }
 
