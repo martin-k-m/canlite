@@ -1069,11 +1069,11 @@ static void timing_oracle_case(uint32_t pclk, uint32_t rate, uint32_t want_sp, u
 }
 
 static void test_timing_many_clocks_and_rates(void) {
-    static const uint32_t clocks[] = {
-        1000000,  4000000,  7372800,  8000000,   11059200,  12000000,  14745600,
-        16000000, 24000000, 25000000, 30000000,  32000000,  36000000,  40000000,
-        42000000, 45000000, 48000000, 50000000,  54000000,  60000000,  72000000,
-        80000000, 84000000, 90000000, 100000000, 120000000, 168000000, 180000000};
+    static const uint32_t clocks[] = {1000000,   4000000,   7372800,   8000000,  11059200, 12000000,
+                                      14745600,  16000000,  24000000,  25000000, 30000000, 32000000,
+                                      36000000,  40000000,  42000000,  45000000, 48000000, 50000000,
+                                      54000000,  60000000,  72000000,  80000000, 84000000, 90000000,
+                                      100000000, 120000000, 168000000, 180000000};
     static const uint32_t named[] = {5000,   10000,  20000,  33333,  47619,  50000,
                                      83333,  95238,  100000, 125000, 250000, 307692,
                                      500000, 615384, 666666, 800000, 888888, 1000000};
@@ -1119,23 +1119,57 @@ static void test_init_refuses_every_bad_field(void) {
     for (unsigned k = 0; k < 17U; k++) {
         bxcan_cfg_t c = na.cfg;
         switch (k) {
-        case 0: c.regs = NULL; break;
-        case 1: c.filter_regs = NULL; break;
-        case 2: c.filters = NULL; break;
-        case 3: c.rx_buf = NULL; break;
-        case 4: c.tx_buf = NULL; break;
-        case 5: c.now_ms = NULL; break;
-        case 6: c.nfilters = 15; break; /* a controller has 14 banks */
-        case 7: c.first_bank = 7; break;
-        case 8: c.rx_cap = 0; break;
-        case 9: c.tx_cap = 0; break;
-        case 10: c.timeout_ms = 1; break;
-        case 11: c.max_spins = 0; break;
-        case 12: c.timing.prescaler = 0; break;
-        case 13: c.timing.prescaler = 1025; break;
-        case 14: c.timing.ts1 = 17; break;
-        case 15: c.timing.ts2 = 9; break;
-        default: c.timing.sjw = 0; break;
+        case 0:
+            c.regs = NULL;
+            break;
+        case 1:
+            c.filter_regs = NULL;
+            break;
+        case 2:
+            c.filters = NULL;
+            break;
+        case 3:
+            c.rx_buf = NULL;
+            break;
+        case 4:
+            c.tx_buf = NULL;
+            break;
+        case 5:
+            c.now_ms = NULL;
+            break;
+        case 6:
+            c.nfilters = 15;
+            break; /* a controller has 14 banks */
+        case 7:
+            c.first_bank = 7;
+            break;
+        case 8:
+            c.rx_cap = 0;
+            break;
+        case 9:
+            c.tx_cap = 0;
+            break;
+        case 10:
+            c.timeout_ms = 1;
+            break;
+        case 11:
+            c.max_spins = 0;
+            break;
+        case 12:
+            c.timing.prescaler = 0;
+            break;
+        case 13:
+            c.timing.prescaler = 1025;
+            break;
+        case 14:
+            c.timing.ts1 = 17;
+            break;
+        case 15:
+            c.timing.ts2 = 9;
+            break;
+        default:
+            c.timing.sjw = 0;
+            break;
         }
         CHECK(bxcan_init(&na.can, &c) == CL_ERR_ARG);
     }
@@ -1428,8 +1462,8 @@ static void test_rx_budget_of_the_main_loop(void) {
     static const uint32_t loop32_us[] = {12032, 6016, 3008, 1504};
     static const uint32_t irq_us[] = {1128, 564, 282, 141};
     for (size_t i = 0; i < 4U; i++) {
-        CHECK(32U * SHORTEST_PERIOD * UINT64_C(1000000) / rate[i] == loop32_us[i]);
-        CHECK(3U * SHORTEST_PERIOD * UINT64_C(1000000) / rate[i] == irq_us[i]);
+        CHECK(UINT64_C(1000000) * 32U * SHORTEST_PERIOD / rate[i] == loop32_us[i]);
+        CHECK(UINT64_C(1000000) * 3U * SHORTEST_PERIOD / rate[i] == irq_us[i]);
     }
 }
 
