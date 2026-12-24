@@ -4,11 +4,10 @@
  *   Offsets and bit positions: ST's CMSIS header stm32f407xx.h, release v2.6.12
  *     (CAN_TypeDef and the CAN_xxx_Msk macros). `make bxcan-regs-check` compiles this
  *     file against that header and compares every offset and every bit used here.
- *   Behaviour (who sets a bit, who clears it, when it may be written): read in the
- *     bxCAN chapter of ST's RM0351 Rev 3 (STM32L4x6), sections 42.4, 42.7 and 42.9.
- *     It describes the same peripheral as RM0090, but it is NOT the F4 manual. The RM0090
- *     text itself could not be opened here, only its page titles (bxCAN is on
- *     its pages 1077 to 1124). Compare before trusting this on a board.
+ *   Behaviour (who sets a bit, who clears it, when it may be written): checked by reading
+ *     chapter 30 of ST's RM0390 Rev 9 (STM32F446) and the errata sheet ES0298 Rev 8. The
+ *     manual of the F405 and F407 (RM0090) was not read. Nothing was tried on a chip.
+ *     The result, line by line, is in docs/BXCAN.md.
  *
  * STM32F401 and F411 have no CAN controller. STM32G4, H7 and others have FDCAN,
  * which is a different peripheral.
@@ -136,7 +135,7 @@ _Static_assert(sizeof(bxcan_regs_t) == 0x320, "size");
 #define BXCAN_BTR_SILM (1U << 31U)
 
 /* TIR and RIR, and a 32-bit filter register has the same layout (bit 0 unused). The filter
- * layout is a figure in the manual, which was not readable; ST's HAL and Renode both use it. */
+ * layout is figure 391 of RM0390. */
 #define BXCAN_IR_TXRQ (1U << 0U)
 #define BXCAN_IR_RTR (1U << 1U)
 #define BXCAN_IR_IDE (1U << 2U)

@@ -7,7 +7,8 @@
 
 #define BOARD_PCLK1_HZ 8000000U
 
-/* false: the crystal did not start. The internal oscillator (1% off) is not good enough for CAN. */
+/* false: the crystal did not start. The internal oscillator is not good enough for CAN: up to 8%
+ * off over the temperature range (DS10693 Rev 11, table 41). */
 bool board_init(void);
 uint32_t board_ms(void *ctx);
 void board_can_irqs_on(void);

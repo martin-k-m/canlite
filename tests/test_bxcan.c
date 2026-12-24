@@ -687,6 +687,28 @@ static void test_auto_recovery_waits(void) {
     CHECK(poll_at(&na, 2210) == CL_AGAIN);
 }
 
+/* RM0390 30.7.6: entering and leaving init mode starts the recovery, and bus-off ends only after
+ * 128 x 11 recessive bits. bxcan_init does enter and leave init mode. So after it the driver must
+ * wait for the rest, not see a new bus-off and wait for bxcan_recover(). */
+static void test_init_during_bus_off(void) {
+    fresh_start();
+    node_start(&na); /* auto_recover is off */
+    bxcan_model_set_counters(&na.hw, 256, 0);
+    (void)serve(&na);
+    CHECK(bxcan_poll(&na.can) == CL_ERR_BUS_OFF);
+    REQUIRE(bxcan_init(&na.can, &na.cfg) == CL_OK);
+    CHECK(bxcan_errors(&na.can).bus_off);
+    CHECK(send_id(&na, 0x200, 0) == CL_ERR_BUS_OFF);
+    CHECK(bxcan_poll(&na.can) == CL_AGAIN);
+    bxcan_model_quiet(&na.hw, 127);
+    CHECK(bxcan_poll(&na.can) == CL_AGAIN);
+    bxcan_model_quiet(&na.hw, 1);
+    CHECK(bxcan_poll(&na.can) == CL_OK);
+    CHECK(bxcan_get_stats(&na.can).recoveries == 1);
+    CHECK(send_id(&na, 0x200, 0) == CL_OK);
+    CHECK(send_one(&na).id == 0x200);
+}
+
 /* ---- everything at once ----
  *
  * After every single register access of the driver, the hardware may finish a frame, a frame may
@@ -2147,6 +2169,7 @@ void run_bxcan_tests(void) {
     RUN(test_error_interrupts_come_back);
     RUN(test_bus_off_and_recovery);
     RUN(test_auto_recovery_waits);
+    RUN(test_init_during_bus_off);
     RUN(test_soak_interrupts_everywhere);
     RUN(test_isotp_over_driver);
     RUN(test_isotp_unplugged);

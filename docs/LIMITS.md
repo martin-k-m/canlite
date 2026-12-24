@@ -32,7 +32,7 @@
 
 ## The bxCAN driver (STM32F4)
 
-It ran against a fake controller and in Renode, never on a chip or a real bus. Renode does not model mailbox priorities, abort, error counters, bus-off or bit timing, so those were tested only against our own fake. The register behaviour was read in the manual of a sister chip (RM0351), not in RM0090. Full list: [BXCAN.md](BXCAN.md).
+It ran against a fake controller and in Renode, never on a chip or a real bus. Renode does not model mailbox priorities, abort, error counters, bus-off or bit timing, so those were tested only against our own fake. The register behaviour was checked by reading ST's STM32F446 manual (RM0390 Rev 9) and errata sheet (ES0298 Rev 8), not on a chip. The F405/F407 manual (RM0090) was not read. Full list: [BXCAN.md](BXCAN.md).
 
 ## ISO-TP-lite
 

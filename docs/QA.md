@@ -4,7 +4,7 @@ What was run, where, and what came out. Every number here was read off a real ru
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 180 tests, 625,005 checks, 0 failures (CI, 24 Dec) |
+| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 181 tests, 625,016 checks, 0 failures (CI, 24 Dec) |
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
 | No heap in the library | `make nomalloc` | 17 objects (CI, 23 Dec), no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
@@ -111,6 +111,14 @@ CI only (GitHub Actions, ubuntu-latest).
 - `make bxcan-size`: 6,460 bytes of flash for the driver and ISO-TP. The table is in BXCAN.md.
 - Not run for this change: `make coverage`, `make mutation`, `make fuzz`, the vcan demo (no vcan on the runner).
 
+## 23 December 2026: check against the STM32F446 manual
+
+A reading of documents, done with Claude Code. Nothing ran on a board. The result is in [BXCAN.md](BXCAN.md), "Check against the STM32F446 documents".
+
+- One driver bug found: after `bxcan_init` during bus-off, the driver did not wait for the running recovery. The test went in first and failed in CI (6 checks), then the fix.
+- `make test`: 172 tests, 626,495 checks, 0 failures. `make bxcan-test bxcan-mutants`: 57 tests, 583,415 checks, 0 failures; 64 of 64 planted bugs caught. CI only.
+- `make bxcan-size`: 6,468 bytes of flash for the driver and ISO-TP, 8 more than before.
+
 ## 24 December 2026: attacking the ISO-TP layer
 
 CI only (GitHub Actions, dates in UTC). Two nodes on the fake controller. Nothing was run on a board or a real bus.
@@ -136,6 +144,16 @@ The harness had mistakes too: several rules were wrong or too strict at first an
 
 Not covered: real timing and a real bus, more than two ISO-TP nodes, 29-bit identifiers, CAN-FD, the WAIT flow control, a node that misses frames which another node acknowledges without noticing it itself. `make coverage`, `make mutation`, `make fuzz` and the vcan demo were not run for this change.
 
+## 24 December 2026: the two changes above in one branch
+
+The manual check and the ISO-TP attack were written side by side. This is both together. CI only.
+
+- `make test`: 180 tests, 624,942 checks, 0 failures. `make bxcan-test bxcan-mutants`: 62 tests, 581,818 checks, 0 failures; 72 of 72 planted bugs caught.
+- `make isotp-adversary`: 100,000 seeds, no rule broken. 9,094,646 sends: 3,370,970 ended with `CL_OK`, 5,723,676 with an error. In 431,368 of the `CL_OK` sends the other program did not get the message, each time for one of the seven known reasons. `make isotp-adversary-mutants`: 33 of 33 caught.
+- Random faults in the host tests: 4,304 sends ended with `CL_OK`, none of them wrongly, 1,165 ended with an error, 38 bus-offs were not seen by the ISO-TP layer.
+- `make bxcan-size`: 6,816 bytes of flash and 456 bytes of structs in RAM for the driver and ISO-TP.
+- The sections above give the numbers of each change alone.
+
 ## 24 December 2026: a pause that could be skipped
 
 Found by a code review of this branch, not by the random test. CI only. Nothing was run on a board.
@@ -147,3 +165,4 @@ Found by a code review of this branch, not by the random test. CI only. Nothing 
 - `make isotp-adversary-mutants`: 36 of 36 planted bugs caught, three of them about the pause.
 - `make test`: 180 tests, 625,005 checks, 0 failures. `make bxcan-test bxcan-mutants`: 62 tests, 581,881 checks, 0 failures; 72 of 72 planted bugs caught.
 - `make bxcan-size`: 6,860 bytes of flash for the driver and ISO-TP, 52 more than before.
+- The numbers above are for the ISO-TP branch alone. Together with the manual check: `make test` 181 tests, 625,016 checks, 0 failures. `make bxcan-test bxcan-mutants` 63 tests, 581,892 checks, 0 failures; 73 of 73 caught. `make isotp-adversary` 100,000 seeds, no rule broken, 10,683,120 pauses measured, 9,094,839 sends, 3,371,303 of them `CL_OK`. `make bxcan-size` 6,868 bytes.

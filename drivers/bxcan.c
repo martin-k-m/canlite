@@ -252,7 +252,9 @@ cl_status_t bxcan_init(bxcan_t *can, const bxcan_cfg_t *cfg) {
         bxcan_wr(&r->MCR, BXCAN_MCR_DBF | BXCAN_MCR_INRQ);
         return CL_ERR_TIMEOUT;
     }
-    can->state = BXCAN_RUNNING;
+    /* If this was called during bus-off, leaving init mode only started the recovery. */
+    const bool off = (bxcan_rd(&r->ESR) & BXCAN_ESR_BOFF) != 0U;
+    can->state = off ? BXCAN_REC_LISTEN : BXCAN_RUNNING;
     bxcan_wr(&r->IER, IER_ALL);
     return CL_OK;
 }

@@ -71,6 +71,7 @@ MUTANTS = [
     ("restart-does-not-wait-for-mailboxes", D, "if (wait_reg(can, &r->TSR, empty, empty) != CL_OK) {", "if (0) {"),
     ("restart-without-lock", D, "    const uint32_t irq = bxcan_irq_save();\n    bxcan_wr(&r->IER, 0);", "    const uint32_t irq = 0;\n    bxcan_wr(&r->IER, 0);"),
     ("restart-interrupts-left-on", D, "bxcan_irq_save();\n    bxcan_wr(&r->IER, 0);", "bxcan_irq_save();"),
+    ("restart-forgets-bus-off", D, "can->state = off ? BXCAN_REC_LISTEN : BXCAN_RUNNING;", "can->state = (off && 0) ? BXCAN_REC_LISTEN : BXCAN_RUNNING;"),
     ("stmin-from-queueing", L, "    if (l->cf_out) {\n        return true;\n    }\n", "    if (l->cf_out) {\n        return false;\n    }\n"),
     ("stmin-one-tick-short", L, "passed <= tp->tx_stmin_ms", "passed < tp->tx_stmin_ms"),
     ("stmin-lost-behind-a-dead-go-on", L, "isotp_fc_due(l->tp, now_ms)", "l->tp->fc_pending"),
