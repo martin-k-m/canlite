@@ -23,6 +23,7 @@ Built with Claude Code (an AI coding assistant) under Martin Muskov's direction.
 One command runs two nodes (driver and ISO-TP) on the fake controller: transfers, a bus-off with recovery, and bus load. It needs only `make` and `gcc`. With `arm-none-eabi-gcc` it also prints flash and RAM for the STM32F446.
 
 ```sh
+git clone https://github.com/martin-k-m/mkm-can.git && cd mkm-can
 make demo
 ```
 
@@ -108,12 +109,11 @@ Both run on simulated buses and logs, not on hardware.
 
 Firmware rules the code follows: no `malloc` anywhere in the library (checked by `make nomalloc`), fixed buffers owned by the caller, explicit state machines (one enum value per thing a machine can wait for), a status code from every function that can fail, bounded retries and waits, and a small HAL (`include/canlite/hal.h`) between the drivers and the bus.
 
-## Five more commands
+## More commands
 
-You need `make`, `gcc` and Linux (the vcan step needs a kernel with the `vcan` module; it skips itself otherwise).
+Run these from the folder cloned above. You need `make`, `gcc` and Linux. `make rta` also needs `python3`. `make lint` needs `cppcheck`, `clang-tidy` and `clang-format`. `make fuzz` needs `clang`. The QEMU tests need the packages in [firmware/README.md](firmware/README.md). The vcan step needs a kernel with the `vcan` module and skips itself otherwise. Some runs are long: `bxcan-mutants` and `mutation` take 6 to 10 minutes each.
 
 ```sh
-git clone https://github.com/martin-k-m/mkm-can.git && cd mkm-can
 make test             # unit tests, built with AddressSanitizer + UBSan
 make examples && build/can_bus_demo      # a CAN bus story as a candump-style log
 build/sensor_demo && build/waveforms i2c # I2C temperature sensor firmware loop + timing picture
@@ -287,7 +287,7 @@ make boot-check BOOT_OUT=docs/boot-check.json && make boot-figure    # the numbe
 |---|---|---|---|
 | One power cut: after every byte of every write, 17 places in every erase, and 8 random bit patterns per step | `make boot-check` | 21,700 | 0 |
 | Two cuts: 3 places in every step, then 3 places in every step of the recovery | `make boot-check` | 28,152 | 0 |
-| QEMU killed 7 bytes into every flash step of an update with the real firmware (21,104 bytes) | `make boot-test` | 194 | 0 |
+| QEMU killed 7 bytes into every flash step of an update with the real firmware (22,712 bytes, gcc 13.2 on Ubuntu 24.04; CI runs every 8th step) | `make boot-test` | 206 | 0 |
 | QEMU killed at random moments | `make boot-test BOOT_TEST_ARGS="--random-kills 200"` | 200 | 0 |
 | Damaged transfers: frames lost, doubled, swapped, bits flipped, tester gone; blocks skipped, doubled, swapped, cut short | `make boot-check` | 3,734 | 0, and 0 wrong images accepted |
 
@@ -303,7 +303,7 @@ How it works, step by step: [EXPLAIN.md](EXPLAIN.md#a-firmware-update-that-survi
 
 ## How it is checked
 
-The unit test counts are from a CI run on 24 Dec 2026 (GitHub Actions, ubuntu-latest). The mutation check ran on 23 Dec on a laptop (Ubuntu in WSL2). The other rows ran there on 21 Dec with gcc 15.2, clang 21.1 and cppcheck 2.19. The line coverage figure was measured before the bus-off recovery code and has not been measured again. Details and exact numbers in [docs/QA.md](docs/QA.md).
+The unit test counts are from a CI run on 24 Dec 2026 (GitHub Actions, ubuntu-latest). The mutation check ran on 23 Dec on a laptop (Ubuntu in WSL2). The line coverage was measured there on 24 Dec with gcc 15.2. The other rows ran there on 21 Dec with gcc 15.2, clang 21.1 and cppcheck 2.19. Details and exact numbers in [docs/QA.md](docs/QA.md).
 
 | Check | Command | Result |
 |---|---|---|
@@ -311,7 +311,7 @@ The unit test counts are from a CI run on 24 Dec 2026 (GitHub Actions, ubuntu-la
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
-| Line coverage | `make coverage` | 95.7% of 2,176 library lines |
+| Line coverage | `make coverage` | 96.0% of 3,461 library lines |
 | Fuzzing the CAN decoder | `make fuzz-replay`, `make fuzz` | 122 recorded corpus files and 200,000 seeded inputs replayed; libFuzzer ran 1.6 million inputs in 46 seconds; no finding |
 | Mutation check | `make mutation` | 38 hand-made bugs, all caught by the unit tests |
 | Real-kernel interop | `tools/vcan_demo.sh` | 22 ISO-TP runs against the Linux kernel's ISO-TP, both directions, classic and 64-byte frames: all pass |
