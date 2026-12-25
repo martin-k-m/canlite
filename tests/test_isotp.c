@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <string.h>
 
 #include "canlite/can_bus.h"
@@ -245,6 +246,33 @@ static void test_block_size_zero_means_one_flow_control(void) {
     size_t n;
     REQUIRE(isotp_rx_take(&p.b, &got, &n) == CL_OK);
     CHECK(n == sizeof(msg) && memcmp(got, msg, n) == 0);
+}
+
+/* A frame built by hand can claim more bytes than data[] holds. It must be ignored: copying by
+ * that length reads past the frame. The frame is on the heap so that AddressSanitizer sees it. */
+static void test_frame_longer_than_64_is_ignored(void) {
+    static uint8_t buf[512];
+    const isotp_cfg_t c = cfg_for(0x7E8, 0x7E0, 8);
+    isotp_t it;
+    REQUIRE(isotp_init(&it, &c, buf, sizeof(buf)) == CL_OK);
+    can_frame_t *f = calloc(1, sizeof(*f));
+    REQUIRE(f != NULL);
+    f->id = 0x7E0;
+    f->len = 255;
+    f->data[1] = 200; /* a single frame of 200 bytes */
+    CHECK(isotp_on_frame(&it, f, 0) == CL_OK);
+    CHECK(isotp_rx_state(&it) == ISOTP_RX_IDLE && it.rx_ignored == 1U);
+    f->data[0] = 0x11; /* a first frame of 300 bytes */
+    f->data[1] = 44;
+    CHECK(isotp_on_frame(&it, f, 0) == CL_OK);
+    CHECK(isotp_rx_state(&it) == ISOTP_RX_IDLE && it.rx_ignored == 2U);
+    f->len = 65; /* the first length that does not fit */
+    CHECK(isotp_on_frame(&it, f, 0) == CL_OK);
+    CHECK(isotp_rx_state(&it) == ISOTP_RX_IDLE && it.rx_ignored == 3U);
+    f->len = 64; /* the longest real frame is still taken */
+    CHECK(isotp_on_frame(&it, f, 0) == CL_OK);
+    CHECK(isotp_rx_state(&it) == ISOTP_RX_WAIT_CF && it.rx_ignored == 3U);
+    free(f);
 }
 
 static void test_stmin_decoding(void) {
@@ -785,6 +813,7 @@ void run_isotp_tests(void) {
     RUN(test_block_size_and_stmin);
     RUN(test_block_size_zero_means_one_flow_control);
     RUN(test_sender_stops_after_a_block_and_waits);
+    RUN(test_frame_longer_than_64_is_ignored);
     RUN(test_stmin_decoding);
     RUN(test_fd_transfers);
     RUN(test_flow_control_wait);

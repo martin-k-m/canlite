@@ -4,7 +4,7 @@ What was run, where, and what came out. Every number here was read off a real ru
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 186 tests, 625,720 checks, 0 failures (25 Dec) |
+| Unit tests (ASan + UBSan, `-fno-sanitize-recover`) | `make test` | 187 tests, 625,730 checks, 0 failures (25 Dec) |
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
 | No heap in the library | `make nomalloc` | 17 objects (CI, 23 Dec), no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
@@ -192,4 +192,4 @@ Laptop (Ubuntu in WSL2). Nothing was run on a board. Both tests passed on the co
 
 - Block size 0 means one flow control for the whole message ([isotp-c issue 39](https://github.com/lishen2/isotp-c/issues/39)): `test_block_size_zero_means_one_flow_control`, 4,095 bytes.
 - Length code 15 on a classic frame must not write past the receive buffer ([Zephyr issue 122931](https://github.com/zephyrproject-rtos/zephyr/issues/122931)): `test_isotp_length_code_15`.
-- `make test`: 186 tests, 625,720 checks, 0 failures. `make bxcan-test`: 64 tests, 581,915 checks, 0 failures.
+- `make test`: 187 tests, 625,730 checks, 0 failures. `make bxcan-test`: 64 tests, 581,915 checks, 0 failures.

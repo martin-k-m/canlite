@@ -96,7 +96,7 @@ cl_status_t isotp_init(isotp_t *it, const isotp_cfg_t *cfg, uint8_t *rx_buf, siz
 cl_status_t isotp_send(isotp_t *it, const uint8_t *data, size_t len, uint32_t now_ms);
 
 /* Feed one received CAN frame. CL_OK if it was for us (even if ignored), CL_AGAIN
- * if it carries another id. */
+ * if it carries another id. A frame with len over 64 is ignored. */
 cl_status_t isotp_on_frame(isotp_t *it, const can_frame_t *f, uint32_t now_ms);
 
 /* Get the next frame to send. CL_OK: *out is filled, send it. CL_AGAIN: nothing
