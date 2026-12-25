@@ -197,7 +197,7 @@ The errata sheet has one entry for bxCAN. The others here concern the core, the 
 
 | Check | Command | Result on 24 Dec 2026 |
 |---|---|---|
-| Host tests with ASan and UBSan | `make bxcan-test` | 63 tests, 581,892 checks, 0 failures |
+| Host tests with ASan and UBSan | `make bxcan-test` | 64 tests, 581,915 checks, 0 failures |
 | Planted bugs | `make bxcan-mutants` | 73 of 73 caught |
 | Two nodes under random faults | `make isotp-adversary` | 100,000 runs, no rule broken |
 | Planted bugs in that | `make isotp-adversary-mutants` | 36 of 36 caught. 3 more were not found by it, only by the host tests |

@@ -225,6 +225,28 @@ static void test_sender_stops_after_a_block_and_waits(void) {
     CHECK(isotp_tx_state(&a) == ISOTP_TX_IDLE && isotp_tx_result(&a) == CL_ERR_TIMEOUT);
 }
 
+/* Block size 0: one flow control for the whole message. 4095 bytes are 585 consecutive frames,
+ * enough to wrap an 8-bit block counter twice (the bug in lishen2/isotp-c issue 39). */
+static void test_block_size_zero_means_one_flow_control(void) {
+    static pair_t p;
+    static uint8_t msg[4095];
+    pair_init(&p, 8, 0, 0);
+    make_msg(msg, sizeof(msg), 7);
+    REQUIRE(isotp_send(&p.a, msg, sizeof(msg), 0) == CL_OK);
+    pump(&p, 100);
+    CHECK(isotp_tx_result(&p.a) == CL_OK && isotp_tx_state(&p.a) == ISOTP_TX_IDLE);
+    REQUIRE(p.nlog == 1U + 1U + 585U); /* FF, FC, CFs */
+    unsigned fcs = 0;
+    for (unsigned i = 0; i < p.nlog; i++) {
+        fcs += (p.log[i].data[0] >> 4) == 3 ? 1U : 0U;
+    }
+    CHECK(fcs == 1U);
+    const uint8_t *got;
+    size_t n;
+    REQUIRE(isotp_rx_take(&p.b, &got, &n) == CL_OK);
+    CHECK(n == sizeof(msg) && memcmp(got, msg, n) == 0);
+}
+
 static void test_stmin_decoding(void) {
     /* Feed a sender hand-made flow control frames and look at the gaps. The clock counts whole
      * ms. A gap of n ticks can be as short as just over n - 1 ms, so n ms need n + 1 ticks. */
@@ -761,6 +783,7 @@ void run_isotp_tests(void) {
     RUN(test_multi_frame_lengths);
     RUN(test_frame_layout_and_sequence_wrap);
     RUN(test_block_size_and_stmin);
+    RUN(test_block_size_zero_means_one_flow_control);
     RUN(test_sender_stops_after_a_block_and_waits);
     RUN(test_stmin_decoding);
     RUN(test_fd_transfers);

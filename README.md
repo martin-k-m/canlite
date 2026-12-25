@@ -2,14 +2,14 @@
 
 ## In two minutes
 
-CAN, ISO-TP, I2C and SPI in C, as firmware is written: a bus simulator, a register-level STM32F4 CAN driver, CAN worst-case timing analysis, and a bootloader with rollback for an emulated Cortex-M3 that gets its CAN frames over a UART (it is not joined to the STM32F4 driver). [tracelite](tracelite/) (C++20) checks CAN and I2C logs. **None of it has run on a board.** The numbers below are from CI on 23 and 24 December 2026.
+CAN, ISO-TP, I2C and SPI in C, as firmware is written: a bus simulator, a register-level STM32F4 CAN driver, CAN worst-case timing analysis, and a bootloader with rollback for an emulated Cortex-M3 that gets its CAN frames over a UART (it is not joined to the STM32F4 driver). [tracelite](tracelite/) (C++20) checks CAN and I2C logs. **None of it has run on a board.** The numbers below are from CI and a laptop, 23 to 25 December 2026.
 
 | Result | Command |
 |---|---|
 | Bootloader core: 49,852 simulated power cuts (single and in pairs) on a flash model, 0 bricked | `make boot-check` |
 | CAN response time bounds: 5,000 random sets, 42,213 messages, no simulated response above its bound | `make rta RTA_SETS=5000` |
-| STM32F4 CAN driver: 63 host tests against a fake controller, 73 of 73 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
-| ISO-TP between two nodes on the fake controller under random faults: 100,000 seeded runs, 4 bugs found and fixed | `make isotp-adversary` |
+| STM32F4 CAN driver: 64 host tests against a fake controller, 73 of 73 hand-planted bugs caught | `make bxcan-test bxcan-mutants` |
+| ISO-TP between two nodes on the fake controller under random faults: 100,000 seeded runs, 3 receive bugs found and fixed | `make isotp-adversary` |
 | Two emulated STM32F4 boards talk ISO-TP in Renode (1,706 frames), 5 of 5 planted bugs caught | `tools/fetch-renode.sh && make bxcan-renode` |
 
 One bug the tests found: after bus-off, an ISO-TP send could end as success although frames were dropped. The [failing tests](tests/test_bxcan.c) went in first, then the fix. On this driver, the final result `CL_OK` now means that every frame was acknowledged by at least one other node. It does not mean that the receiving program got the message. [How it works](docs/BXCAN.md#when-is-an-iso-tp-send-done).
@@ -18,14 +18,20 @@ One bug the tests found: after bus-off, an ISO-TP send could end as success alth
 
 Built with Claude Code (an AI coding assistant) under Martin Muskov's direction. [EXPLAIN.md](EXPLAIN.md) explains every part in plain words.
 
-## Try it
+## Two-minute demo
 
-One command runs two nodes (driver and ISO-TP) on the fake controller: transfers, a bus-off with recovery, and bus load. It needs only `make` and `gcc`. With `arm-none-eabi-gcc` it also prints flash and RAM for the STM32F446.
+You need Linux, `git`, `make`, `gcc` and `python3`.
 
 ```sh
 git clone https://github.com/martin-k-m/mkm-can.git && cd mkm-can
-make demo
+make demo          # two nodes on the fake controller: transfers, bus-off, bus load
+make bxcan-test    # 64 driver and ISO-TP tests
+make boot-check    # power cuts during a firmware update, on a flash model
 ```
+
+The last lines to look for are `64 tests, 581915 checks, 0 failures` and `49852 power cuts, 0 bricked. ok`. Measured on 25 Dec 2026 from a fresh clone on a laptop (Ubuntu in WSL2, gcc 15.2): 63 seconds in total, 57 of them in `make boot-check`.
+
+With `arm-none-eabi-gcc`, `make demo` also prints flash and RAM for the STM32F446.
 
 The output below is copied from CI (24 Dec 2026). **The times are computed from the bit counts of the frames, in simulated bus time. They are not measured on a wire.** The software takes no time in this model, so real numbers would be worse.
 
@@ -111,7 +117,7 @@ Firmware rules the code follows: no `malloc` anywhere in the library (checked by
 
 ## More commands
 
-Run these from the folder cloned above. You need `make`, `gcc` and Linux. `make rta` also needs `python3`. `make lint` needs `cppcheck`, `clang-tidy` and `clang-format`. `make fuzz` needs `clang`. The QEMU tests need the packages in [firmware/README.md](firmware/README.md). The vcan step needs a kernel with the `vcan` module and skips itself otherwise. Some runs are long: `bxcan-mutants` and `mutation` take 6 to 10 minutes each.
+Run these from the folder cloned above. You need `make`, `gcc` and Linux. `make rta` also needs `python3`. `make lint` needs `cppcheck`, `clang-tidy` and `clang-format`. `make fuzz` needs `clang`. The QEMU tests need the packages in [firmware/README.md](firmware/README.md). The vcan step needs a kernel with the `vcan` module and skips itself otherwise. Some runs are long: `bxcan-mutants` and `mutation` take a few minutes each (about 7 and 3 on the laptop).
 
 ```sh
 make test             # unit tests, built with AddressSanitizer + UBSan
@@ -226,7 +232,7 @@ and, saved to a file (`build/sensor_demo trace.txt`), what a logic analyser's I2
 ![Timeline of a three-message example, and how close the simulation gets to the bound](docs/can-rta.svg)
 
 ```sh
-make rta-test    # 17 tests, a few seconds
+make rta-test    # 18 tests, a few seconds
 make rta         # 2,000 random sets (Python 3, no packages)
 make rta RTA_SETS=5000 RTA_OUT=docs/can-rta.json && make rta-figure    # the numbers and the figure here
 ```
@@ -303,11 +309,11 @@ How it works, step by step: [EXPLAIN.md](EXPLAIN.md#a-firmware-update-that-survi
 
 ## How it is checked
 
-The unit test counts are from a CI run on 24 Dec 2026 (GitHub Actions, ubuntu-latest). The mutation check ran on 23 Dec on a laptop (Ubuntu in WSL2). The line coverage was measured there on 24 Dec with gcc 15.2. The other rows ran there on 21 Dec with gcc 15.2, clang 21.1 and cppcheck 2.19. Details and exact numbers in [docs/QA.md](docs/QA.md).
+The unit test counts are from 25 Dec 2026. The mutation check ran on 23 Dec on a laptop (Ubuntu in WSL2). The line coverage was measured there on 24 Dec with gcc 15.2. The other rows ran there on 21 Dec with gcc 15.2, clang 21.1 and cppcheck 2.19. Details and exact numbers in [docs/QA.md](docs/QA.md).
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 184 tests, 625,102 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 186 tests, 625,720 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
