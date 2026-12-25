@@ -209,7 +209,8 @@ void CanPeriodRule::finish(FindingSink &sink) {
                 sink.add(Severity::Warning, log_end_, name,
                          std::format("id {} stopped: last seen at {}, the log goes on for {} more "
                                      "on {}",
-                                     id, ms(last), ms(Timestamp(silent)), stream.iface.view()));
+                                     id_text(s.spec.id, stream.extended), ms(last),
+                                     ms(Timestamp(silent)), stream.iface.view()));
             }
         }
     }

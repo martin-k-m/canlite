@@ -649,6 +649,18 @@ TEST_CASE("period: a stopped id names the bus it stopped on") {
     CHECK(count_rule(run.findings(), "can-period") == 1);
 }
 
+TEST_CASE("period: a stopped 29-bit frame is not named as the 11-bit one") {
+    Config c;
+    c.periods.push_back({0x100, 10ms, 20});
+    // one 29-bit 0x100 early on; the 11-bit 0x100 runs to the end of the log
+    auto run = run_rules("(1.000000) can0 100#00\n(1.001000) can0 00000100#00\n"
+                         "(1.010000) can0 100#00\n(1.020000) can0 100#00\n",
+                         c);
+    CHECK(count_findings(run.findings(), Severity::Warning, "can-period", "0x00000100 stopped") ==
+          1);
+    CHECK(count_findings(run.findings(), Severity::Warning, "can-period", "0x100 stopped") == 0);
+}
+
 TEST_CASE("period: a gap of almost two periods is about one frame missing") {
     Config c;
     c.periods.push_back({0x100, 10ms, 20});
