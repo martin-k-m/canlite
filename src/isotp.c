@@ -323,7 +323,8 @@ cl_status_t isotp_on_frame(isotp_t *it, const can_frame_t *f, uint32_t now_ms) {
     if (f->id != it->cfg.rx_id || ext != it->cfg.extended_ids) {
         return CL_AGAIN;
     }
-    if ((f->flags & CAN_FLAG_RTR) != 0U || f->len == 0U) {
+    /* A length over 64 cannot come from a bus, and copying by it would read past f->data. */
+    if ((f->flags & CAN_FLAG_RTR) != 0U || f->len == 0U || f->len > CAN_MAX_DATA_FD) {
         it->rx_ignored++;
         return CL_OK;
     }
