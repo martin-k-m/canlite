@@ -668,6 +668,14 @@ TEST_CASE("period: a gap of almost two periods is about one frame missing") {
     CHECK(count_findings(run.findings(), Severity::Warning, "can-period", "about 1 frames") == 1);
 }
 
+TEST_CASE("period: a late frame that implies no missing frame does not claim one") {
+    Config c;
+    c.periods.push_back({0x100, 10ms, 20});
+    auto run = run_rules("(1.000000) can0 100#00\n(1.014000) can0 100#00\n", c);
+    CHECK(count_findings(run.findings(), Severity::Warning, "can-period", "late: 14.000 ms") == 1);
+    CHECK(count_findings(run.findings(), Severity::Warning, "can-period", "missing") == 0);
+}
+
 TEST_CASE("bus-off: a Linux restarted frame ends the bus-off") {
     auto run = run_rules("(1.000000) can0 20000040#0000000000000000\n"
                          "(1.100000) can0 20000100#0000000000000000\n"
