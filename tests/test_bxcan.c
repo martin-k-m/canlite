@@ -901,6 +901,38 @@ static void test_isotp_over_driver(void) {
 
 /* The cable is pulled. ISO-TP gives up, and the frame that still waits in a mailbox must be thrown
  * away before the cable comes back. */
+/* Length code 15 on every frame of a message (Zephyr issue 122931). Each still carries 8 bytes,
+ * so nothing may be written past them in the receive buffer. */
+static void test_isotp_length_code_15(void) {
+    fresh_start();
+    node_start(&na);
+    static isotp_t tp;
+    static uint8_t buf[32];
+    memset(buf, 0xEE, sizeof(buf));
+    const isotp_cfg_t c = {.tx_id = 0x7E8, .rx_id = 0x7E0, .frame_len = 8};
+    REQUIRE(isotp_init(&tp, &c, buf, 20) == CL_OK); /* the last 12 bytes are a guard */
+    bxcan_isotp_t link;
+    REQUIRE(bxcan_isotp_init(&link, &na.can, &tp, NULL, NULL) == CL_OK);
+    for (unsigned k = 0; k < 3U; k++) { /* FF with 6 bytes, then two CFs with 7 */
+        can_frame_t f = frame(0x7E0, 0, 8, (uint8_t)(8U * k));
+        f.data[0] = (uint8_t)((k == 0U) ? 0x10U : 0x20U + k);
+        if (k == 0U) {
+            f.data[1] = 20;
+        }
+        f.len = 15;
+        REQUIRE(bxcan_model_rx(&na.hw, &f));
+        (void)serve(&na);
+        CHECK(bxcan_isotp_poll(&link, clock_ms) == CL_OK);
+    }
+    const uint8_t *got;
+    size_t n;
+    REQUIRE(isotp_rx_take(&tp, &got, &n) == CL_OK);
+    CHECK(n == 20 && got[0] == 2 && got[5] == 7 && got[6] == 9 && got[19] == 23);
+    for (unsigned i = 20; i < sizeof(buf); i++) {
+        CHECK(buf[i] == 0xEE);
+    }
+}
+
 static void test_isotp_unplugged(void) {
     static const uint8_t msg[20] = {1, 2, 3};
     fresh_start();
@@ -2172,6 +2204,7 @@ void run_bxcan_tests(void) {
     RUN(test_init_during_bus_off);
     RUN(test_soak_interrupts_everywhere);
     RUN(test_isotp_over_driver);
+    RUN(test_isotp_length_code_15);
     RUN(test_isotp_unplugged);
     RUN(test_isotp_stmin_on_the_wire);
     RUN(test_init_again_drops_old_frames);
