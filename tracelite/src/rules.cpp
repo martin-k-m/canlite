@@ -179,7 +179,8 @@ void CanPeriodRule::on_event(const Event &event, FindingSink &sink) {
                 const std::string note =
                     missing > 0 ? std::format(" (about {} frames missing)", missing) : "";
                 sink.add(Severity::Warning, frame->t, name,
-                         std::format("id {} late: {} since the last frame, expected {} +/- {}%{} on {}",
+                         std::format("id {} late: {} since the last frame, "
+                                     "expected {} +/- {}%{} on {}",
                                      id_text(frame->id, frame->extended), ms(Timestamp(gap)),
                                      ms(s.spec.period), s.spec.tolerance_percent,
                                      note, frame->iface.view()));
