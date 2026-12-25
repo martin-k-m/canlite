@@ -190,6 +190,6 @@ Found by reading, then each one shown by a test that failed in CI before its fix
 
 Laptop (Ubuntu in WSL2). Nothing was run on a board. Both tests passed on the code as it was, so no code changed. Each was then run against a planted copy of the other project's bug and failed.
 
-- Block size 0 means one flow control for the whole message ([isotp-c issue 39](https://github.com/SimonCahill/isotp-c/issues/39)): `test_block_size_zero_means_one_flow_control`, 4,095 bytes.
+- Block size 0 means one flow control for the whole message ([isotp-c issue 39](https://github.com/lishen2/isotp-c/issues/39)): `test_block_size_zero_means_one_flow_control`, 4,095 bytes.
 - Length code 15 on a classic frame must not write past the receive buffer ([Zephyr issue 122931](https://github.com/zephyrproject-rtos/zephyr/issues/122931)): `test_isotp_length_code_15`.
 - `make test`: 186 tests, 625,720 checks, 0 failures. `make bxcan-test`: 64 tests, 581,915 checks, 0 failures.

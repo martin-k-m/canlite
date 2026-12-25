@@ -226,7 +226,7 @@ static void test_sender_stops_after_a_block_and_waits(void) {
 }
 
 /* Block size 0: one flow control for the whole message. 4095 bytes are 585 consecutive frames,
- * enough to wrap an 8-bit block counter twice (the bug in isotp-c issue 39). */
+ * enough to wrap an 8-bit block counter twice (the bug in lishen2/isotp-c issue 39). */
 static void test_block_size_zero_means_one_flow_control(void) {
     static pair_t p;
     static uint8_t msg[4095];
