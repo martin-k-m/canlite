@@ -8,7 +8,7 @@ What was run, where, and what came out. Every number here was read off a real ru
 | Warnings as errors | part of every build | `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Wmissing-prototypes -Wcast-qual -Wundef -Wformat=2 -Wvla -Wnull-dereference -Wdouble-promotion -Wswitch-enum`, clean |
 | Static analysis and format | `make lint` | exit 0: cppcheck (warning, style, performance, portability), clang-tidy (bugprone, cert, clang-analyzer, misc, performance, portability, readability subset, warnings as errors), clang-format |
 | No heap in the library | `make nomalloc` | 17 objects (CI, 23 Dec), no `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`, `posix_memalign` or `strdup` symbols |
-| Line coverage by the unit tests | `make coverage` | 95.7% of 2,176 library lines (gcc and gcov; measured before the 23 Dec bus-off recovery code) |
+| Line coverage by the unit tests | `make coverage` | 96.0% of 3,461 library lines (gcc 15.2 and gcov, 24 Dec) |
 | Fuzz corpus replay | `make fuzz-replay` | 122 recorded files and 200,000 seeded inputs, sanitizers on, no property broken |
 | libFuzzer | `make fuzz FUZZ_SECONDS=45` | 1,621,601 inputs in 46 seconds, no crash, no property broken |
 | Mutation check | `make mutation` | 38 mutants, 38 caught by the unit tests (8 were added on 23 Dec for bus-off recovery and the REC rule) |

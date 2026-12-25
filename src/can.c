@@ -105,8 +105,8 @@ cl_status_t can_frame_validate(const can_frame_t *f) {
     const bool ext = (f->flags & CAN_FLAG_EXT) != 0U;
     const bool fd = (f->flags & CAN_FLAG_FD) != 0U;
     const bool rtr = (f->flags & CAN_FLAG_RTR) != 0U;
-    if ((f->flags & (uint8_t)~(CAN_FLAG_EXT | CAN_FLAG_RTR | CAN_FLAG_FD | CAN_FLAG_BRS |
-                               CAN_FLAG_ESI)) != 0U) {
+    if ((f->flags & (uint8_t)(~(CAN_FLAG_EXT | CAN_FLAG_RTR | CAN_FLAG_FD | CAN_FLAG_BRS |
+                                CAN_FLAG_ESI))) != 0U) {
         return CL_ERR_RANGE;
     }
     if (f->id > (ext ? CAN_ID_EXT_MASK : CAN_ID_STD_MASK)) {
@@ -440,7 +440,7 @@ cl_status_t can_decode_bits(const uint8_t *bits, size_t nbits, can_frame_t *out,
     if ((d.n - d.pos) != CAN_TAIL_BITS) {
         return CL_ERR_FORM;
     }
-    const uint8_t *tail = &d.bits[d.pos];
+    const uint8_t *tail = &bits[d.pos];
     if (tail[1] > 1U) {
         return CL_ERR_ARG;
     }
