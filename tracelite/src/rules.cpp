@@ -174,12 +174,16 @@ void CanPeriodRule::on_event(const Event &event, FindingSink &sink) {
             const std::int64_t tol =
                 period * static_cast<std::int64_t>(s.spec.tolerance_percent) / 100;
             if (gap > period + tol) {
+                // Under 1.5 periods the gap is late but no frame is missing from it.
+                const std::int64_t missing = (gap + period / 2) / period - 1;
+                const std::string note =
+                    missing > 0 ? std::format(" (about {} frames missing)", missing) : "";
                 sink.add(Severity::Warning, frame->t, name,
-                         std::format("id {} late: {} since the last frame, expected {} +/- {}% "
-                                     "(about {} frames missing) on {}",
+                         std::format("id {} late: {} since the last frame, "
+                                     "expected {} +/- {}%{} on {}",
                                      id_text(frame->id, frame->extended), ms(Timestamp(gap)),
                                      ms(s.spec.period), s.spec.tolerance_percent,
-                                     (gap + period / 2) / period - 1, frame->iface.view()));
+                                     note, frame->iface.view()));
             } else if (gap < period - tol) {
                 sink.add(
                     Severity::Warning, frame->t, name,
