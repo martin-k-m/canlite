@@ -117,7 +117,7 @@ Firmware rules the code follows: no `malloc` anywhere in the library (checked by
 
 ## More commands
 
-Run these from the folder cloned above. You need `make`, `gcc` and Linux. `make rta` also needs `python3`. `make lint` needs `cppcheck`, `clang-tidy` and `clang-format`. `make fuzz` needs `clang`. The QEMU tests need the packages in [firmware/README.md](firmware/README.md). The vcan step needs a kernel with the `vcan` module and skips itself otherwise. Some runs are long: `bxcan-mutants` and `mutation` take 6 to 10 minutes each.
+Run these from the folder cloned above. You need `make`, `gcc` and Linux. `make rta` also needs `python3`. `make lint` needs `cppcheck`, `clang-tidy` and `clang-format`. `make fuzz` needs `clang`. The QEMU tests need the packages in [firmware/README.md](firmware/README.md). The vcan step needs a kernel with the `vcan` module and skips itself otherwise. Some runs are long: `bxcan-mutants` and `mutation` take a few minutes each (about 7 and 3 on the laptop).
 
 ```sh
 make test             # unit tests, built with AddressSanitizer + UBSan
