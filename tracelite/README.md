@@ -11,14 +11,14 @@ Built with Claude Code (an AI coding assistant) under Martin Muskov's direction.
 You need a C++20 compiler with `std::format`, CMake 3.24+ and network access once (CMake downloads the doctest header and checks its SHA-256). Tested only with gcc 15.2 and clang 21.1 on Linux (WSL2 Ubuntu); other compilers and systems are untested.
 
 ```sh
-git clone https://github.com/martin-k-m/tracelite.git && cd tracelite
+git clone https://github.com/martin-k-m/mkm-can.git && cd mkm-can/tracelite
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 4
-build/tracelite_tests                                          # 113 test cases
+build/tracelite_tests                                          # 121 test cases
 build/tracelite check --period 0x100:10ms tests/data/canlite-bus-demo.log
 build/tracelite check examples/i2c-faults.trace
 ```
 
-Signals: `build/tracelite decode --dbc examples/rover.dbc examples/rover.log` ([below](#decode-signals-with-a-dbc-file)). Also: `build/tracelite stats FILE`, `build/tracelite dump FILE`, `build/tracelite_bench` (benchmark), `sh scripts/check.sh` (sanitizers, format, cppcheck, clang-tidy). A file name of `-` reads standard input, so it works in a pipe: `candump -L can0 | tracelite check -` (the live-capture part is untested here; only files and pipes of text were tested).
+Signals: `build/tracelite decode --dbc examples/rover.dbc examples/rover.log` ([below](#decode-signals-with-a-dbc-file)). Also: `build/tracelite stats FILE`, `build/tracelite dump FILE`, `build/tracelite_bench` (benchmark), `sh scripts/check.sh` (sanitizers, format, cppcheck, clang-tidy). A file name of `-` reads standard input, so it works in a pipe. It reads all of its input before it reports anything, so give a live capture an end, for example `timeout 10 candump -L can0 | tracelite check -` (the live-capture part is untested here; only files and pipes of text were tested).
 
 ## What you will see
 
@@ -34,8 +34,8 @@ $ tracelite check --period 0x100:10ms tests/data/canlite-bus-demo.log
   [critical] 0.137390 can-bus-off: can0 went bus-off: a node stopped sending after too many errors
   [info] 0.137390 can-bus-off: 34 error frames in total: 0 ACK errors, 33 protocol or bus errors, 0 other
   [info] 0.152906 can-bus-off: node 0 on can0 recovered from bus-off after 15.516 ms
-  [warning] 0.153152 can-period: id 0x100 late: 32.842 ms since the last frame, expected 10.000 ms +/- 20% (about 2 frames missing)
-  [warning] 0.153398 can-period: id 0x100 early: 0.246 ms since the last frame, expected 10.000 ms +/- 20%
+  [warning] 0.153152 can-period: id 0x100 late: 32.842 ms since the last frame, expected 10.000 ms +/- 20% (about 2 frames missing) on can0
+  [warning] 0.153398 can-period: id 0x100 early: 0.246 ms since the last frame, expected 10.000 ms +/- 20% on can0
   [info] 0.173294 can-duplicate-id: id 0x100: 1 frames arrived far earlier than its usual period
 summary: 73 lines, 65 events (28 CAN frames, 34 error frames, 3 node state notes, 0 I2C events), 0 lines not understood; findings: 1 critical, 1 error, 4 warning, 3 info
 ```
@@ -147,7 +147,7 @@ All measured on 21 December 2026 on one laptop (Intel Core Ultra 9 285H, WSL2 Ub
 
 The ring buffer number is a micro-benchmark of one access pattern, not a general claim. Run `build/tracelite_bench` to repeat it.
 
-Tests: 113 test cases, 16,295 assertions, run under AddressSanitizer and UBSan and in an optimised build. See [docs/QA.md](docs/QA.md) for the fuzzing run and the lint results.
+Tests: 121 test cases, 16,311 assertions, run under AddressSanitizer and UBSan and in an optimised build. See [docs/QA.md](docs/QA.md) for the fuzzing run and the lint results.
 
 ## Layout
 

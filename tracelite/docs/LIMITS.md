@@ -13,13 +13,14 @@ Read this before trusting a result.
 | Format | Example | Notes |
 |---|---|---|
 | candump `-L` | `(0.010302) can0 100#0155000000000000` | classic frames, CAN-FD (`ID##F...`), remote frames (`ID#R`), 11-bit and 29-bit ids |
-| Linux error frames | `(0.090328) can0 20000088#0000000000000000` | only the class bits (ACK `0x20`, bus-off `0x40`, protocol `0x08`, bus error `0x80`) are used |
+| Linux error frames | `(0.090328) can0 20000088#0000000000000000` | only the class bits (ACK `0x20`, bus-off `0x40`, protocol `0x08`, bus error `0x80`, restarted `0x100`) are used |
 | canlite state notes | `# (0.133454) can0 node 0 is now bus-off` | a comment line in canlite's own style; other comments are ignored |
 | canlite I2C trace | `0.000092 i2c0 ADDR 48 W ACK` | bare hex bytes, event time is the end of the 9th clock |
 
 - The other candump formats (`-l` file logs with `candump-` headers, the default human-readable `-a` view, `-t` timestamp modes other than absolute) are **not** supported. A line it cannot read is counted as "not understood" and makes `check` exit with 1.
 - Timestamps are read to the microsecond. Digits after the sixth are dropped, not rounded.
-- Frames from different interfaces are tracked separately by interface name. Node numbers exist only in canlite's notes; a real candump log does not say which node sent a frame.
+- Frames from different interfaces are tracked separately by interface name.
+- The whole input is read into memory before the first line is checked. There is no streaming: nothing is reported until the input ends, and memory grows with the size of the log. Node numbers exist only in canlite's notes; a real candump log does not say which node sent a frame.
 
 ## Rules that are heuristics
 

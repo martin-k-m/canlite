@@ -562,3 +562,30 @@ TEST_CASE("decode usage errors and bad DBC files") {
     CHECK(none.code == kExitUsage);
     CHECK(none.err.find("no messages") != std::string::npos);
 }
+
+TEST_CASE("cli: JSON output stays valid UTF-8 when the log is not") {
+    const std::string log = "0.001 i2c0 \xff\xfe\n(1.0) c\xffn 20000040#00\n";
+    const Outcome o = run({"check", "--format", "json", "-"}, log);
+    CHECK(o.out.find('\xff') == std::string::npos);
+    CHECK(o.out.find('\xfe') == std::string::npos);
+    CHECK(o.out.find("\xef\xbf\xbd") != std::string::npos); // U+FFFD
+    CHECK(JsonChecker(o.out).valid());
+}
+
+TEST_CASE("cli: stats keeps each I2C bus's transaction apart") {
+    const Outcome o = run({"stats", "-"}, "0.001 i2c0 START\n0.002 i2c0 ADDR 48 W ACK\n"
+                                          "0.003 i2c1 START\n0.004 i2c1 ADDR 50 R ACK\n"
+                                          "0.005 i2c0 DATA 01 ACK\n0.006 i2c0 STOP\n"
+                                          "0.007 i2c1 DATA 02 NACK\n0.008 i2c1 STOP\n");
+    CHECK(o.out.find("0x48             1       0              1           0") != std::string::npos);
+    CHECK(o.out.find("0x50             1       0              0           1") != std::string::npos);
+}
+
+TEST_CASE("cli: dump says how many bad lines it did not list") {
+    std::string log;
+    for (int i = 0; i < 150; ++i) {
+        log += "x\n";
+    }
+    const Outcome o = run({"dump", "-"}, log);
+    CHECK(o.out.find("and 50 more lines not understood") != std::string::npos);
+}

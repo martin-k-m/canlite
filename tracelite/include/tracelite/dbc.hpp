@@ -61,6 +61,10 @@ struct Dbc {
     }
 };
 
+// The length of the UTF-8 sequence that `s` (not empty) starts with, or 0 if it does not start
+// with one.
+[[nodiscard]] std::size_t utf8_length(std::string_view s) noexcept;
+
 // Read the text of a DBC file. The error carries the line number and what is wrong.
 [[nodiscard]] Result<Dbc> parse_dbc(std::string_view text);
 

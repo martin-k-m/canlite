@@ -41,7 +41,7 @@ text or JSON, plus an exit code
 | `decode.hpp`, `decode.cpp` | Takes the bytes of a frame and produces signal values and findings. | `extract_raw` is about 20 lines: collect the bits one at a time, then sign extend. |
 | `report.hpp`, `report.cpp` | Prints findings, statistics and decoded values as text or JSON. | JSON is written by hand; the tests contain a strict JSON checker so bad quoting would fail a test. |
 | `cli.hpp`, `cli.cpp`, `main.cpp` | The command line. | `run_cli` is a plain function taking streams, so tests can call it without starting a process. `main` is three lines. |
-| `tests/` | 113 doctest test cases. | Includes a round-trip test (5,000 random frames printed and parsed back) and a test that feeds 20,000 damaged lines and checks nothing crashes. |
+| `tests/` | 121 doctest test cases. | Includes a round-trip test (5,000 random frames printed and parsed back) and a test that feeds 20,000 damaged lines and checks nothing crashes. |
 | `bench/bench.cpp` | Timing of the parser, the parser with rules, and ring buffer vs `std::deque`. | Reports the CPU and compiler, takes the best of 5 runs, prints a checksum so the compiler cannot delete the work. |
 | `fuzz/fuzz_parse.cpp` | A libFuzzer target: random bytes go through the parser and every rule. | It aborts if the parser breaks its own promises (for example a classic frame with more than 8 bytes). |
 | `fuzz/fuzz_dbc.cpp` | The same for the DBC reader: random bytes are offered as a DBC file. | Whatever loads is then decoded from a frame of exactly the message's size, so a read past the end is caught. |

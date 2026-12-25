@@ -283,6 +283,10 @@ int run_one(const Options &opt, const std::string &path, const std::string &text
         for (const ParseError &e : parse.errors) {
             out << std::format("line {}: not understood: {}\n", e.line, e.message);
         }
+        if (parse.error_count > parse.errors.size()) {
+            out << std::format("... and {} more lines not understood\n",
+                               parse.error_count - parse.errors.size());
+        }
         return parse.error_count > 0 ? kExitFindings : kExitOk;
     }
     DefaultChecker checker(opt.config);

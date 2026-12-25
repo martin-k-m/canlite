@@ -5,6 +5,8 @@
 #include <format>
 #include <string>
 
+#include "tracelite/dbc.hpp"
+
 namespace tl {
 
 namespace {
@@ -135,7 +137,19 @@ std::string describe(const Event &event) {
 std::string json_escape(std::string_view text) {
     std::string out;
     out.reserve(text.size());
-    for (const char c : text) {
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (static_cast<unsigned char>(c) >= 0x80U) {
+            // Logs and file names are bytes; JSON must be UTF-8.
+            const std::size_t n = utf8_length(text.substr(i));
+            if (n == 0) {
+                out += "\xEF\xBF\xBD"; // U+FFFD, the replacement character
+            } else {
+                out += text.substr(i, n);
+                i += n - 1;
+            }
+            continue;
+        }
         switch (c) {
         case '"':
             out += "\\\"";

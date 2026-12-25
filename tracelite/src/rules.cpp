@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 #include <ranges>
 #include <string>
@@ -74,7 +75,7 @@ std::string Config::validate() const {
     if (storm_window.count() <= 0) {
         return "error storm window must be positive";
     }
-    if (i2c_max_khz <= 0.0) {
+    if (!std::isfinite(i2c_max_khz) || i2c_max_khz <= 0.0) {
         return "I2C speed limit must be positive";
     }
     if (stretch_factor <= 1.0) {
@@ -113,7 +114,7 @@ void TimeOrderRule::on_event(const Event &event, FindingSink &sink) {
 
 CanRateRule::CanRateRule(const Config &config) {
     for (const RateLimit &limit : config.rates) {
-        states_.push_back(State{limit, {}, false});
+        states_.push_back(State{limit, {}});
     }
 }
 
@@ -126,19 +127,21 @@ void CanRateRule::on_event(const Event &event, FindingSink &sink) {
         if (s.limit.id != frame->id) {
             continue;
         }
-        s.times.push(frame->t);
+        Seen &seen = s.streams[Stream{frame->iface, frame->extended}];
+        seen.times.push(frame->t);
         // max_count + 1 frames inside the window is one too many.
-        const bool enough = s.times.size() > s.limit.max_count;
+        const bool enough = seen.times.size() > s.limit.max_count;
         const Timestamp span =
-            enough ? frame->t - s.times[s.times.size() - 1 - s.limit.max_count] : Timestamp{};
+            enough ? frame->t - seen.times[seen.times.size() - 1 - s.limit.max_count] : Timestamp{};
         const bool too_many = enough && span <= s.limit.window;
-        if (too_many && !s.over) {
+        if (too_many && !seen.over) {
             sink.add(Severity::Warning, frame->t, name,
-                     std::format("id {}: {} frames within {} (limit {} per {})",
+                     std::format("id {}: {} frames within {} (limit {} per {}) on {}",
                                  id_text(frame->id, frame->extended), s.limit.max_count + 1U,
-                                 ms(span), s.limit.max_count, ms(s.limit.window)));
+                                 ms(span), s.limit.max_count, ms(s.limit.window),
+                                 frame->iface.view()));
         }
-        s.over = too_many;
+        seen.over = too_many;
     }
 }
 
@@ -146,7 +149,7 @@ void CanRateRule::on_event(const Event &event, FindingSink &sink) {
 
 CanPeriodRule::CanPeriodRule(const Config &config) {
     for (const PeriodSpec &spec : config.periods) {
-        states_.push_back(State{spec, std::nullopt, 0});
+        states_.push_back(State{spec, {}});
     }
 }
 
@@ -164,34 +167,35 @@ void CanPeriodRule::on_event(const Event &event, FindingSink &sink) {
         if (s.spec.id != frame->id) {
             continue;
         }
-        ++s.frames;
-        if (s.last.has_value()) {
-            const std::int64_t gap = (frame->t - *s.last).count();
+        const Stream stream{frame->iface, frame->extended};
+        if (const auto last = s.last.find(stream); last != s.last.end()) {
+            const std::int64_t gap = (frame->t - last->second).count();
             const std::int64_t period = s.spec.period.count();
             const std::int64_t tol =
                 period * static_cast<std::int64_t>(s.spec.tolerance_percent) / 100;
             if (gap > period + tol) {
                 sink.add(Severity::Warning, frame->t, name,
                          std::format("id {} late: {} since the last frame, expected {} +/- {}% "
-                                     "(about {} frames missing)",
+                                     "(about {} frames missing) on {}",
                                      id_text(frame->id, frame->extended), ms(Timestamp(gap)),
                                      ms(s.spec.period), s.spec.tolerance_percent,
-                                     gap / period - 1));
+                                     (gap + period / 2) / period - 1, frame->iface.view()));
             } else if (gap < period - tol) {
-                sink.add(Severity::Warning, frame->t, name,
-                         std::format("id {} early: {} since the last frame, expected {} +/- {}%",
-                                     id_text(frame->id, frame->extended), ms(Timestamp(gap)),
-                                     ms(s.spec.period), s.spec.tolerance_percent));
+                sink.add(
+                    Severity::Warning, frame->t, name,
+                    std::format("id {} early: {} since the last frame, expected {} +/- {}% on {}",
+                                id_text(frame->id, frame->extended), ms(Timestamp(gap)),
+                                ms(s.spec.period), s.spec.tolerance_percent, frame->iface.view()));
             }
         }
-        s.last = frame->t;
+        s.last[stream] = frame->t;
     }
 }
 
 void CanPeriodRule::finish(FindingSink &sink) {
     for (const State &s : states_) {
         const std::string id = id_text(s.spec.id, s.spec.id > 0x7FFU);
-        if (!s.last.has_value()) {
+        if (s.last.empty()) {
             sink.add(Severity::Error, log_end_, name,
                      std::format("id {} was expected every {} but never appears", id,
                                  ms(s.spec.period)));
@@ -199,11 +203,15 @@ void CanPeriodRule::finish(FindingSink &sink) {
         }
         const std::int64_t period = s.spec.period.count();
         const std::int64_t tol = period * static_cast<std::int64_t>(s.spec.tolerance_percent) / 100;
-        const std::int64_t silent = (log_end_ - *s.last).count();
-        if (silent > period + tol) {
-            sink.add(Severity::Warning, log_end_, name,
-                     std::format("id {} stopped: last seen at {}, the log goes on for {} more", id,
-                                 ms(*s.last), ms(Timestamp(silent))));
+        for (const auto &[stream, last] : s.last) {
+            const std::int64_t silent = (log_end_ - last).count();
+            if (silent > period + tol) {
+                sink.add(Severity::Warning, log_end_, name,
+                         std::format("id {} stopped: last seen at {}, the log goes on for {} more "
+                                     "on {}",
+                                     id_text(s.spec.id, stream.extended), ms(last),
+                                     ms(Timestamp(silent)), stream.iface.view()));
+            }
         }
     }
 }
@@ -216,6 +224,13 @@ BusOffRule::BusOffRule(Config config) : config_(std::move(config)) {
 void BusOffRule::on_event(const Event &event, FindingSink &sink) {
     if (const auto *err = std::get_if<CanError>(&event)) {
         Iface &iface = ifaces_[err->iface];
+        // SocketCAN sends this when the controller is restarted after a bus-off.
+        if (err->has(can_err::kRestarted) && iface.bus_off_since.has_value()) {
+            sink.add(Severity::Info, err->t, name,
+                     std::format("{} was restarted after bus-off, {} later", err->iface.view(),
+                                 ms(err->t - *iface.bus_off_since)));
+            iface.bus_off_since.reset();
+        }
         ++error_frames_;
         last_error_ = err->t;
         if (err->has(can_err::kAck)) {
