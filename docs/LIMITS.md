@@ -76,13 +76,14 @@ Runs in QEMU only (`mps2-an385`, emulated Cortex-M3). QEMU does not model instru
 - In QEMU the flash is ordinary memory backed by a file, and the rules come from `models/nor_model.c`. QEMU does not enforce them.
 - **CRC-32 is not a signature.** There is no signature, no encryption and no login. The version check refuses old images, but whoever can change the image can also change the version and the CRC.
 - At most one cut during the update and one during the recovery were tried in all combinations of steps. The random kills add no more than one per run.
+- A new image on trial gets three starts. The bootloader counts a try before it starts the image, so a power cut during a start uses one up, the same as a hang. Three cuts between the try count and the confirm use up all three. A good first image is then not started: no complete working image runs after power returns, which is what this repo calls bricked. With a previous image, the same three cuts roll back an update that the device had accepted. Sending the image again recovers both. The sweeps stop at two cuts, so they do not show this. Telling a power-on reset from a watchdog reset would fix it. That is not done.
 - In QEMU each flash step was stopped at one place (after 7 bytes), for one good and one hanging update. The sweep over every byte is on the host only.
 - There is no CAN controller in this machine. In QEMU the frames travel as text (slcan) over a UART. On the host they go over this repo's CAN bus model. The kernel's ISO-TP was not used for updates.
 - The protocol borrows request numbers from UDS (ISO 14229). It is not UDS: no sessions, no security access, no "response pending" while the flash is erased.
 - The image runs from RAM. The bootloader copies it there, so one file fits both slots. A small chip would run it from flash and would need an image per slot, or a swap.
 - The watchdog is on only during the trial. After the firmware has confirmed itself, a hang is not caught.
 - If a confirmed image is damaged later, the bootloader does not start it. It waits for an update and does not try the other slot.
-- If a record sector can no longer be written during a trial, the old image runs and every new update is refused. There is no spare sector. One broken record sector was tried on the host, not in QEMU.
+- If a record sector can no longer be written during a trial, the old image runs and every new update is refused. With a first image there is no old image: nothing runs, and updates are refused too. There is no spare sector. One broken record sector was tried on the host, not in QEMU.
 - The bootloader does not repeat an answer that ISO-TP could not send. The tester has to ask again.
 - The bootloader cannot update itself.
 - The record number is 32 bits and is not protected against overflow. That is four thousand million updates.

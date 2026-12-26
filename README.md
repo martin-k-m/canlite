@@ -297,7 +297,7 @@ make boot-check BOOT_OUT=docs/boot-check.json && make boot-figure    # the numbe
 | QEMU killed at random moments | `make boot-test BOOT_TEST_ARGS="--random-kills 200"` | 200 | 0 |
 | Damaged transfers: frames lost, doubled, swapped, bits flipped, tester gone; blocks skipped, doubled, swapped, cut short | `make boot-check` | 3,734 | 0, and 0 wrong images accepted |
 
-The sweeps on the computer use a 5,000-byte image and four stories: a good update into slot 1, a good one into slot 0, one that hangs, and the first image on a blank device. "Bricked" means that no complete, working image runs after the power comes back. A blank device that still waits for its first image is not counted as bricked. After every case the next update must also work, and it did. A recording of an earlier update, played back frame by frame (731 frames), caused no flash step at all, and older versions were refused.
+The sweeps on the computer use a 5,000-byte image and four stories: a good update into slot 1, a good one into slot 0, one that hangs, and the first image on a blank device. "Bricked" means that no complete, working image runs after the power comes back. A blank device that still waits for its first image is not counted as bricked. After every case the next update must also work, and it did. The sweeps stop at two cuts: three cuts during a trial can leave a good first image that does not start until it is sent again ([limits](docs/LIMITS.md#firmware-update)). A recording of an earlier update, played back frame by frame (731 frames), caused no flash step at all, and older versions were refused.
 
 **Bugs planted in the bootloader.** `make boot-check` puts eight bugs into copies of the code and runs the sweep again, with a 1,000-byte image: 4,524 to 5,324 cuts and 780 damaged transfers for each. All eight are found. The counts are in the figure. Three things to read from it:
 
@@ -313,7 +313,7 @@ The unit test counts are from 25 Dec 2026. The mutation check ran on 23 Dec on a
 
 | Check | Command | Result |
 |---|---|---|
-| Unit tests with ASan and UBSan | `make test` | 187 tests, 625,730 checks, 0 failures |
+| Unit tests with ASan and UBSan | `make test` | 189 tests, 625,746 checks, 0 failures |
 | Warnings | built with `-Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -Wsign-conversion` and more | clean |
 | Static analysis | `make lint` | cppcheck, clang-tidy (bugprone, cert, clang-analyzer, ...) and clang-format all clean |
 | No heap | `make nomalloc` | no `malloc`, `calloc`, `realloc` or `free` symbols in the library objects |
