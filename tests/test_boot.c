@@ -188,6 +188,36 @@ static void test_boot_first_image_that_fails_can_be_replaced(void) {
     CHECK(boot_select(&fl, &slot) == CL_OK && slot == 0U);
 }
 
+/* A first image has no old image to go back to, and it is in the slot an update would erase. */
+static void test_boot_no_update_over_a_first_image_on_trial(void) {
+    uint8_t slot = 9U;
+    blank();
+    CHECK(install(5U) == 0U);
+    /* No reset yet: the tester still talks to the same bootloader. */
+    const uint32_t before = steps;
+    CHECK(start(1U) == BOOT_NRC_CONDITIONS);
+    CHECK(start(6U) == BOOT_NRC_CONDITIONS);
+    CHECK(steps == before); /* nothing was erased */
+    /* The same after a start that did not confirm: tries are left. */
+    CHECK(boot_select(&fl, &slot) == CL_OK && slot == 0U);
+    const uint32_t tried = steps;
+    CHECK(start(6U) == BOOT_NRC_CONDITIONS && steps == tried);
+    CHECK(boot_select(&fl, &slot) == CL_OK && slot == 0U && confirm(slot) == CL_OK);
+    CHECK(start(6U) == 0U);
+}
+
+/* But an image that cannot be started must not block the next one. */
+static void test_boot_first_image_that_is_broken_can_be_replaced(void) {
+    uint8_t slot = 9U;
+    blank();
+    CHECK(install(5U) == 0U);
+    mem[BOOT_SLOT_ADDR(0U) + BOOT_HEADER_LEN] ^= 1U;
+    CHECK(start(1U) == 0U); /* damaged: accepted, and this erases it */
+    CHECK(boot_select(&fl, &slot) == CL_ERR_STATE);
+    CHECK(install(1U) == 0U); /* missing: that start sent nothing */
+    CHECK(boot_select(&fl, &slot) == CL_OK && slot == 0U);
+}
+
 static void test_boot_refuses_old_versions_and_bad_headers(void) {
     uint8_t slot = 9U;
     uint8_t req[1U + BOOT_HEADER_LEN] = {0x34U};
@@ -260,7 +290,9 @@ void run_boot_tests(void) {
     RUN(test_boot_rolls_back_after_three_tries);
     RUN(test_boot_broken_record_sector_starts_the_old_image);
     RUN(test_boot_no_update_while_an_image_is_on_trial);
+    RUN(test_boot_no_update_over_a_first_image_on_trial);
     RUN(test_boot_first_image_that_fails_can_be_replaced);
+    RUN(test_boot_first_image_that_is_broken_can_be_replaced);
     RUN(test_boot_refuses_old_versions_and_bad_headers);
     RUN(test_boot_requests_out_of_place);
     RUN(test_boot_finish_sent_again);

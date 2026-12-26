@@ -166,7 +166,7 @@ The numbers look like UDS, the diagnostic protocol of cars. It is not a UDS impl
 
 **Why count the try before the start?** An image that hangs never comes back to count it.
 
-**Why refuse an update during a trial?** The other slot then holds the only image that is proven to work. The update would erase it.
+**Why refuse an update during a trial?** The other slot then holds the only image that is proven to work. The update would erase it. A first image has no other slot to fall back on, and the update would erase the trial image itself. So it is refused too, while tries are left and the image is good.
 
 **How the power is cut.** The flash model counts erase and write steps. The test says "stop in step n, after k bytes" or "in step n, each bit has changed or not, at random". On the computer, everything except the flash array is then thrown away and the device starts again. In QEMU the flash is a file on disk. The test kills QEMU, which loses RAM, registers and peripherals, and starts a new one with the same file.
 

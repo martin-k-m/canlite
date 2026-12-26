@@ -39,8 +39,11 @@ static uint8_t on_start(boot_update_t *u, const uint8_t *req, size_t len) {
                 h.version <= running.version) {
                 return BOOT_NRC_CONDITIONS; /* old or same version, or a replayed update */
             }
-        } else if (r.prev != BOOT_NO_SLOT) {
-            /* An image is on trial. The other slot is the one to go back to: keep it. */
+        } else if (r.prev != BOOT_NO_SLOT ||
+                   (r.tries > 0U && boot_image_check(u->flash, r.slot, &running) == CL_OK)) {
+            /* An image is on trial. With an old image, the other slot is the one to go back to:
+             * keep it. A first image has none, and it is in the slot we would erase: keep it
+             * while it can still be started. */
             return BOOT_NRC_CONDITIONS;
         }
     }
